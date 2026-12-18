@@ -180,3 +180,19 @@ pub extern "C" fn wasm_ready_flags() -> i32 {
     if e.en.core.is_some() { f |= 32; }
     f
 }
+
+#[no_mangle]
+pub extern "C" fn wasm_inspect_next(l_ptr: *const u8, l_len: usize, is_ru: i32) -> u32 {
+    let line = str_from(l_ptr, l_len);
+    let e = eng_mut();
+    let json = if is_ru != 0 { e.inspect_next_json(line) } else { e.en.inspect_next_json(line) };
+    set_res(&json)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_inspect_fix(p_ptr: *const u8, p_len: usize, w_ptr: *const u8, w_len: usize) -> u32 {
+    let pref = str_from(p_ptr, p_len);
+    let word = str_from(w_ptr, w_len);
+    let json = eng_mut().inspect_fix_json(pref, word);
+    set_res(&json)
+}

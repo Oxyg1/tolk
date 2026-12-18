@@ -1,338 +1,552 @@
 import { TolkWasmEngine, isRuChar } from './engine.js';
+import {
+  applyI18n, playKeyClick, initPipeline, refreshPipeline,
+  highlightPipeline, initPhysicsLab, renderDuels, runDuels, initBenchmarks,
+} from './labs.js';
 
 const KB_ROWS = [
-  [['TAB','Tab','',1.5],['Q','Q','Й',1],['W','W','Ц',1],['E','E','У',1],['R','R','К',1],['T','T','Е',1],['Y','Y','Н',1],['U','U','Г',1],['I','I','Ш',1],['O','O','Щ',1],['P','P','З',1],['[','[','Х',1],[']',']','Ъ',1],['BACK','⌫','',1.5]],
-  [['CAPS','Caps','',1.75],['A','A','Ф',1],['S','S','Ы',1],['D','D','В',1],['F','F','А',1],['G','G','П',1],['H','H','Р',1],['J','J','О',1],['K','K','Л',1],['L','L','Д',1],[';',';','Ж',1],["'","'",'Э',1],['ENTER','Enter','',2.25]],
-  [['LSH','Shift','',2.25],['Z','Z','Я',1],['X','X','Ч',1],['C','C','С',1],['V','V','М',1],['B','B','И',1],['N','N','Т',1],['M','M','Ь',1],[',',',','Б',1],['.','.','Ю',1],['/','/','.',1],['RSH','Shift','',2.75]],
-  [['CTRL','Ctrl','',1.5],['ALT','Alt','',1.25],['SPACE','Space','Пробел',7.5],['RALT','Alt','',1.25],['FN','Tolk','',1.5]],
+  [['`','ё',1],['1','1',1],['2','2',1],['3','3',1],['4','4',1],['5','5',1],['6','6',1],['7','7',1],['8','8',1],['9','9',1],['0','0',1],['-','-',1],['=','=',1],['BKSP','⌫',1.8,'Backspace']],
+  [['TAB','Tab',1.4,'Tab'],['q','й',1],['w','ц',1],['e','у',1],['r','к',1],['t','е',1],['y','н',1],['u','г',1],['i','ш',1],['o','щ',1],['p','з',1],['[','х',1],[']','ъ',1],['\\','\\',1.4]],
+  [['CAPS','',1.65,'Caps'],['a','ф',1],['s','ы',1],['d','в',1],['f','а',1],['g','п',1],['h','р',1],['j','о',1],['k','л',1],['l','д',1],[';','ж',1],["'",'э',1],['ENTER','↵',2.15,'Enter']],
+  [['SHIFT','',2.1,'Shift'],['z','я',1],['x','ч',1],['c','с',1],['v','м',1],['b','и',1],['n','т',1],['m','ь',1],[',','б',1],['.','ю',1],['/','.',1],['RSH','',1.9,'Shift']],
+  [['CTRL','',1.3,'Ctrl'],['ALT','',1.2,'Alt'],['SPACE','Пробел',6.4,' '],['ALT','',1.2,'Alt'],['CTRL','',1.3,'Ctrl']],
 ];
 
-const RU_TO_KEY = {
-  'ё':'`','й':'Q','ц':'W','у':'E','к':'R','е':'T','н':'Y','г':'U','ш':'I','щ':'O','з':'P','х':'[','ъ':']',
-  'ф':'A','ы':'S','в':'D','а':'F','п':'G','р':'H','о':'J','л':'K','д':'L','ж':';','э':"'",
-  'я':'Z','ч':'X','с':'C','м':'V','и':'B','т':'N','ь':'M','б':',','ю':'.',' ':'SPACE',
-};
-const EN_TO_KEY = Object.fromEntries([...'abcdefghijklmnopqrstuvwxyz'].map((c) => [c, c.toUpperCase()]).concat([[' ', 'SPACE']]));
+const $ = (id) => document.getElementById(id);
+const editor = $('editor');
+const ghostLayer = $('ghost-layer');
+const loadPill = $('load-pill');
+const perfPill = $('perf-pill');
+const langBadge = $('lang-badge');
+const hudPill = $('hud-pill');
+const hudKind = $('hud-kind');
+const hudMain = $('hud-main');
+const hudSub = $('hud-sub');
+const nextReadout = $('next-readout');
+const logList = $('log-list');
 
 const eng = new TolkWasmEngine();
-const editor = document.getElementById('editor');
-const loadPill = document.getElementById('load-pill');
-const perfPill = document.getElementById('perf-pill');
-const langBadge = document.getElementById('lang-badge');
-const hudPill = document.getElementById('hud-pill');
-const hudKind = document.getElementById('hud-kind');
-const hudMain = document.getElementById('hud-main');
-const hudSub = document.getElementById('hud-sub');
-const nextReadout = document.getElementById('next-readout');
-const logList = document.getElementById('log-list');
-const kbEl = document.getElementById('keyboard');
-
-const keyNodes = new Map();
-let curLang = 'ru';
-let offering = null;
-let lastFix = null;
+const keyEls = new Map();
+let uiLang = 'ru';
+let kbMode = 'top3';
+let currentLang = 'ru';
+let curSug = null;
+let lastInspect = null;
+let guardHoldText = null;
 let guardHoldUntil = 0;
-let guardHoldLine = '';
 let pauseTimer = null;
-let hudHideTimer = null;
-let pulseTimers = new Map();
+let hudTimer = null;
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const soundOn = () => Boolean($('opt-sound')?.checked);
+
+function setLed(tag, state) {
+  const el = $(`led-${tag}`);
+  if (!el) return;
+  el.classList.remove('loading', 'ready', 'err');
+  if (state) el.classList.add(state);
+}
+
+function addLog(kind, label, detail) {
+  const item = document.createElement('div');
+  item.className = `log-item is-${kind}`;
+  const b = document.createElement('b');
+  b.textContent = label;
+  item.append(b, document.createTextNode(` ${detail}`));
+  logList.prepend(item);
+  while (logList.children.length > 24) logList.lastChild.remove();
+}
+
+function showHud(kind, main, sub, isHold = false, autoHideMs = 0) {
+  clearTimeout(hudTimer);
+  hudKind.textContent = kind;
+  hudMain.textContent = main;
+  hudSub.textContent = sub || '';
+  hudPill.classList.toggle('is-hold', isHold);
+  hudPill.classList.remove('hidden');
+  if (autoHideMs > 0) hudTimer = setTimeout(hideHud, autoHideMs);
+}
+
+function hideHud() {
+  clearTimeout(hudTimer);
+  hudPill.classList.add('hidden');
+}
+
+function updateGhost() {
+  const val = editor.value;
+  const atEnd = editor.selectionStart === val.length && editor.selectionEnd === val.length;
+  const suf = (atEnd && curSug && curSug.suggestion) ? curSug.suggestion : '';
+  ghostLayer.innerHTML = esc(val) + (suf ? `<span class="ghost-suf">${esc(suf)}</span>` : '');
+  ghostLayer.scrollTop = editor.scrollTop;
+}
+
+function syncLangBadge() {
+  langBadge.textContent = currentLang.toUpperCase();
+}
+
+function paintKey(code, bg, border, pctText = '') {
+  const el = keyEls.get(code);
+  if (!el) return;
+  if (!bg) {
+    el.classList.remove('glow', 'has-pct');
+    el.style.background = '';
+    el.style.borderColor = '';
+    el.querySelector('.k-pct').textContent = '';
+    return;
+  }
+  el.classList.add('glow');
+  el.classList.toggle('has-pct', Boolean(pctText));
+  el.style.background = bg;
+  el.style.borderColor = border;
+  el.querySelector('.k-pct').textContent = pctText;
+}
+
+function clearRgb() {
+  for (const code of keyEls.keys()) paintKey(code, null, null);
+}
+
+function flashKey(code, color = 'rgba(34,197,94,0.34)', border = '#22c55e', ms = 360) {
+  paintKey(code, color, border);
+  setTimeout(() => renderRgb(), ms);
+}
+
+function renderRgb() {
+  clearRgb();
+  const chars = lastInspect?.chars || [];
+  if (kbMode === 'heatmap' && chars.length) {
+    const maxP = Math.max(chars[0][1] || 0.01, 0.01);
+    chars.forEach(([ch, p], idx) => {
+      const code = ch === ' ' ? ' ' : ch.toLowerCase();
+      if (!keyEls.has(code)) return;
+      const t = Math.pow(Math.min(1, p / maxP), 0.55);
+      if (t < 0.06) return;
+      const bg = `rgba(244, 86, 47, ${(0.12 + 0.68 * t).toFixed(2)})`;
+      const bd = `rgba(255, 138, 107, ${(0.25 + 0.72 * t).toFixed(2)})`;
+      const pctNum = Math.round(p * 100);
+      const pct = (pctNum >= 1 && (p >= 0.02 || idx < 6)) ? `${pctNum}%` : '';
+      paintKey(code, bg, bd, pct);
+    });
+  } else {
+    const palette = [
+      ['rgba(244, 86, 47, 0.58)', '#f4562f'],
+      ['rgba(234, 139, 47, 0.42)', '#ea8b2f'],
+      ['rgba(180, 105, 52, 0.30)', '#b46934'],
+    ];
+    chars.slice(0, 3).forEach(([ch, p], i) => {
+      const code = ch === ' ' ? ' ' : ch.toLowerCase();
+      const pctNum = Math.round(p * 100);
+      paintKey(code, palette[i][0], palette[i][1], pctNum >= 1 ? `${pctNum}%` : '');
+    });
+  }
+  if (curSug?.suggestion) paintKey('Tab', 'rgba(34, 197, 94, 0.38)', '#22c55e', '');
+  if (guardHoldText && Date.now() < guardHoldUntil) paintKey('Enter', 'rgba(239, 68, 68, 0.50)', '#ef4444', '');
+}
+
+function renderBars(container, items, isWord = false) {
+  container.innerHTML = '';
+  if (!items || !items.length) {
+    container.innerHTML = `<span class="tok-empty">${uiLang === 'en' ? 'Waiting for context...' : 'Ожидание контекста...'}</span>`;
+    return;
+  }
+  const maxP = Math.max(items[0][1] || 0.01, 0.01);
+  items.slice(0, isWord ? 5 : 6).forEach(([lbl, p]) => {
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+    const k = document.createElement('span');
+    k.className = 'bar-key';
+    k.textContent = lbl === ' ' ? 'SPACE' : lbl;
+    const tr = document.createElement('div');
+    tr.className = 'bar-track';
+    const fl = document.createElement('div');
+    fl.className = 'bar-fill' + (isWord ? ' word' : '');
+    fl.style.width = `${Math.max(2, Math.round((p / maxP) * 100))}%`;
+    tr.appendChild(fl);
+    const pc = document.createElement('span');
+    pc.className = 'bar-pct';
+    pc.textContent = `${(p * 100).toFixed(p < 0.095 ? 1 : 0)}%`;
+    row.append(k, tr, pc);
+    container.appendChild(row);
+  });
+}
+
+function updateGuardMeter(line) {
+  const gt = eng.guardTelemetry(line);
+  const valEl = $('xr-guard-val');
+  const fillEl = $('xr-guard-fill');
+  if (!valEl || !fillEl) return;
+  const pct = gt.secret ? 100 : Math.min(100, Math.round(gt.score * 100));
+  valEl.textContent = gt.secret
+    ? `SECRET / ${gt.thr.toFixed(2)}`
+    : `${gt.score.toFixed(2)} / ${gt.thr.toFixed(2)}`;
+  fillEl.style.width = `${pct}%`;
+  fillEl.classList.toggle('hot', gt.secret || gt.score >= gt.thr);
+  fillEl.classList.toggle('warn', !gt.secret && gt.score >= 0.45 && gt.score < gt.thr);
+}
+
+function renderXRay(lineOverride = null, langOverride = null) {
+  if (!eng.ready) return;
+  const raw = lineOverride !== null ? lineOverride : editor.value;
+  const line = raw.split('\n').pop() || '';
+  const lang = langOverride || currentLang;
+  const info = eng.inspectNext(line, lang);
+  if (!info) return;
+  lastInspect = info;
+  perfPill.textContent = `${info.ms.toFixed(1)} ${uiLang === 'en' ? 'ms' : 'мс'}`;
+  $('xr-entropy').textContent = `H = ${info.entropy.toFixed(2)} ${uiLang === 'en' ? 'bits' : 'бит'}`;
+  $('xr-char-model').textContent = lang === 'ru' ? 'RuCore v2' : 'EnCore v1';
+
+  const tokBox = $('xr-tokens');
+  tokBox.innerHTML = '';
+  const toks = info.tokens && info.tokens.length ? info.tokens : [['<BOS>', 0]];
+  toks.slice(-7).forEach(([t, id], i) => {
+    const sp = document.createElement('span');
+    sp.className = 'tok' + (i === 0 && id === 0 ? ' bos' : '');
+    sp.innerHTML = `${esc(t)}<small>#${id}</small>`;
+    tokBox.appendChild(sp);
+  });
+
+  renderBars($('xr-char-bars'), info.chars || [], false);
+  const wordBox = $('xr-word-bars');
+  if (lang === 'en') {
+    wordBox.innerHTML = `<span class="tok-empty">${uiLang === 'en' ? 'English mode: EnCore v1 char transformer' : 'EN-режим: посимвольный EnCore v1'}</span>`;
+  } else if (!eng.phraseReady) {
+    wordBox.innerHTML = `<span class="tok-empty">${uiLang === 'en' ? 'Loading RuPhrase v2 (10.7 MB)...' : 'Загрузка RuPhrase v2 (10.7 МБ)...'}</span>`;
+  } else {
+    renderBars(wordBox, info.words || [], true);
+  }
+
+  const top3 = (info.chars || []).slice(0, 3)
+    .map(([c, p]) => `${c === ' ' ? 'SPACE' : c} ${Math.round(p * 100)}%`).join(' · ');
+  nextReadout.textContent = top3 ? `NEXT: ${top3} (${info.ms.toFixed(1)} ms)` : 'NEXT: ...';
+  updateGuardMeter(line);
+  renderRgb();
+}
+
+function renderDuelBox(data, badgeOverride = null) {
+  const box = $('xr-duel');
+  const kindEl = $('xr-duel-kind');
+  if (!box || !kindEl || !data) return;
+  kindEl.textContent = (badgeOverride || data.kind || 'CHECK').toUpperCase();
+  const cands = data.cands || [];
+  if (!cands.length) {
+    box.innerHTML = `<p class="duel-empty">${esc(data.note || '')}</p>`;
+    return;
+  }
+  const rows = cands.slice(0, 5).map((c) => {
+    const win = data.winner && c.w === data.winner;
+    const prob = typeof c.prob === 'number' ? `${Math.round(c.prob * 100)}%` : '-';
+    return `<tr class="${win ? 'win' : ''}"><td>${esc(c.w)}</td><td>${Number(c.eb || 0).toFixed(1)}</td><td>${Number(c.core || 0).toFixed(1)}</td><td>${Number(c.phr || 0).toFixed(1)}</td><td>${prob}</td></tr>`;
+  }).join('');
+  box.innerHTML = `<table class="duel-tbl"><thead><tr><th>Word</th><th>Phys</th><th>Core</th><th>Phr</th><th>P%</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 
 function buildKeyboard() {
-  kbEl.innerHTML = '';
+  const kb = $('keyboard');
+  kb.innerHTML = '';
+  keyEls.clear();
   for (const row of KB_ROWS) {
-    const r = document.createElement('div');
-    r.className = 'kb-row';
-    for (const [id, en, ru, u] of row) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'kb-row';
+    for (const [en, ru, u, special] of row) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'key';
       btn.style.setProperty('--u', String(u));
-      btn.dataset.kid = id;
-      btn.innerHTML = `<span class="k-en">${en}</span><span class="k-pct"></span><span class="k-ru">${ru}</span>`;
-      btn.addEventListener('click', () => handleVirtualKey(id, en, ru));
-      r.appendChild(btn);
-      keyNodes.set(id, btn);
+      btn.innerHTML = `<span class="k-en">${esc(en)}</span><span class="k-ru">${esc(ru)}</span><span class="k-pct"></span>`;
+      const code = special || en.toLowerCase();
+      btn.addEventListener('click', () => handleVirtualKey(en, ru, special));
+      rowEl.appendChild(btn);
+      keyEls.set(code, btn);
+      if (ru && ru.length === 1 && !special) keyEls.set(ru.toLowerCase(), btn);
     }
-    kbEl.appendChild(r);
+    kb.appendChild(rowEl);
   }
 }
 
-function addLog(cls, tag, detail) {
-  const row = document.createElement('div');
-  row.className = `log-item ${cls}`;
-  const ts = new Date().toLocaleTimeString('ru-RU', { hour12: false });
-  row.innerHTML = `<span>${ts}</span> <b>[${tag}]</b> ${detail}`;
-  logList.appendChild(row);
-  while (logList.children.length > 24) logList.firstChild.remove();
-  logList.scrollTop = logList.scrollHeight;
-}
-
-function showHud(kindCls, badge, main, sub, ttlMs = 3500) {
-  clearTimeout(hudHideTimer);
-  hudPill.className = `hud-pill ${kindCls}`;
-  hudKind.textContent = badge;
-  hudMain.textContent = main;
-  hudSub.textContent = sub;
-  if (ttlMs > 0) hudHideTimer = setTimeout(() => hudPill.classList.add('hidden'), ttlMs);
-}
-
-function hideHud() {
-  clearTimeout(hudHideTimer);
-  hudPill.classList.add('hidden');
-}
-
-function paintKey(id, rgb, pctText = '') {
-  const el = keyNodes.get(id);
-  if (!el) return;
-  if (!rgb) {
-    el.classList.remove('glow');
-    el.style.background = '';
-    el.style.borderColor = '';
-    el.style.boxShadow = '';
-    el.querySelector('.k-pct').textContent = '';
+function handleVirtualKey(en, ru, special) {
+  editor.focus();
+  if (soundOn()) playKeyClick('normal');
+  if (special === 'Backspace') {
+    editor.value = editor.value.slice(0, -1);
+    onTextChanged();
     return;
   }
-  const [r, g, b] = rgb;
-  el.classList.add('glow');
-  el.style.background = `rgb(${r},${g},${b})`;
-  el.style.borderColor = `rgb(${Math.min(255,r+60)},${Math.min(255,g+60)},${Math.min(255,b+60)})`;
-  el.style.boxShadow = `0 0 18px rgba(${r},${g},${b},0.42), inset 0 -3px 0 rgba(0,0,0,0.35)`;
-  el.querySelector('.k-pct').textContent = pctText;
-}
-
-function pulseKey(id, rgb, label, ms = 420) {
-  clearTimeout(pulseTimers.get(id));
-  paintKey(id, rgb, label);
-  pulseTimers.set(id, setTimeout(() => { pulseTimers.delete(id); paintKey(id, null); }, ms));
-}
-
-function paintPredictions(topNext, lang, hasTab) {
-  for (const id of keyNodes.keys()) {
-    if (!pulseTimers.has(id)) paintKey(id, null);
-  }
-  const map = lang === 'ru' ? RU_TO_KEY : EN_TO_KEY;
-  const pal = [[244, 86, 47], [225, 125, 42], [180, 130, 32]];
-  topNext.slice(0, 3).forEach(([ch, pct], idx) => {
-    const kid = map[ch.toLowerCase()];
-    if (kid && !pulseTimers.has(kid)) {
-      const sc = Math.max(0.45, Math.min(1.0, pct / 50));
-      const [r, g, b] = pal[idx] || pal[2];
-      paintKey(kid, [Math.round(r * sc), Math.round(g * sc), Math.round(b * sc)], `${pct}%`);
-    }
-  });
-  if (hasTab && !pulseTimers.has('TAB')) paintKey('TAB', [34, 197, 94], 'TAB');
-  if (topNext.length) {
-    nextReadout.textContent = 'NEXT: ' + topNext.slice(0, 3).map(([c, p]) => `${c === ' ' ? '␣' : c} ${p}%`).join(' · ');
+  if (special === 'Tab') { acceptSuggestion(); return; }
+  if (special === 'Enter') { handleEnter(); return; }
+  if (special === ' ') { handleSpace(); return; }
+  if (special) return;
+  const ch = currentLang === 'ru' ? (ru || en) : en;
+  if (ch.length === 1) {
+    editor.value += ch;
+    onTextChanged();
   }
 }
 
-function activeLineBeforeCursor() {
-  const pos = editor.selectionStart ?? editor.value.length;
-  const upTo = editor.value.slice(0, pos);
-  const nl = upTo.lastIndexOf('\n');
-  return { pos, line: upTo.slice(nl + 1), lineStart: nl + 1 };
+function getLineWord() {
+  const pos = editor.selectionStart;
+  const before = editor.value.slice(0, pos);
+  const line = before.split('\n').pop() || '';
+  const m = line.match(/([а-яА-ЯёЁa-zA-Z-]+)$/);
+  return { pos, before, after: editor.value.slice(pos), line, word: m ? m[1] : '' };
 }
 
-function replaceRange(start, end, text) {
-  const v = editor.value;
-  editor.value = v.slice(0, start) + text + v.slice(end);
-  const np = start + text.length;
+function acceptSuggestion() {
+  if (!curSug || !curSug.suggestion) return false;
+  const { pos, before, after } = getLineWord();
+  editor.value = before + curSug.suggestion + after;
+  const np = pos + curSug.suggestion.length;
   editor.setSelectionRange(np, np);
-}
-
-function runPausePredict() {
-  if (!eng.ready) return;
-  const { line } = activeLineBeforeCursor();
-  if (!line.trim()) { offering = null; paintPredictions([], curLang, false); return; }
-  const m = line.match(/([а-яА-ЯёЁa-zA-Z]+)$/);
-  const word = m ? m[1] : '';
-  if (word) curLang = isRuChar(word[0]) ? 'ru' : 'en';
-  langBadge.textContent = curLang.toUpperCase();
-  const res = eng.complete(line, word, curLang);
-  perfPill.textContent = `${res.ms.toFixed(1)} мс`;
-  offering = res.offering ? res : null;
-  paintPredictions(res.next, curLang, res.offering);
-  if (res.offering) {
-    const label = res.nextWord ? `→ [${res.suggestion}]` : `${word}[${res.suggestion}]`;
-    showHud('', 'TAB', label, `${res.conf}% · ${res.ms.toFixed(1)} мс`, 5000);
-    addLog('is-sug', `TAB ${curLang.toUpperCase()}`, `${label} (${res.conf}%, ${res.ms.toFixed(1)} мс)`);
-  }
-}
-
-function handleSpaceFix() {
-  if (!eng.ready) return false;
-  const { pos, line } = activeLineBeforeCursor();
-  const m = line.match(/([^\s]+)$/);
-  if (!m) return false;
-  const rawW = m[1];
-  const beforeW = line.slice(0, line.length - rawW.length);
-  const isAscii = /^[\x21-\x7e]+$/.test(rawW);
-
-  // 1. Wrong-layout EN -> RU and priority tech RU -> EN rescue (ghbdtn -> привет, пшерги -> github)
-  if (eng.opts.layout) {
-    const sw = isAscii ? eng.checkLayoutEnToRu(rawW) : eng.checkLayoutRuToEnPriority(rawW);
-    if (sw) {
-      replaceRange(pos - rawW.length, pos, sw.newWord + ' ');
-      curLang = sw.targetLang; langBadge.textContent = curLang.toUpperCase();
-      lastFix = { ts: performance.now(), oldWord: sw.oldWord, newWord: sw.newWord };
-      pulseKey('SPACE', [16, 185, 129], curLang.toUpperCase(), 450);
-      showHud('is-fix', 'LAYOUT', `${sw.oldWord} → ${sw.newWord}`, 'Backspace отменит', 3000);
-      addLog('is-fix', 'LAYOUT', `${sw.oldWord} → ${sw.newWord}`);
-      return true;
-    }
-  }
-  if (!eng.opts.autofix) return false;
-
-  // 2. Native RU or EN typo / grammar / ё-fikator fix
-  const isRu = isRuChar(rawW[0]);
-  curLang = isRu ? 'ru' : 'en';
-  langBadge.textContent = curLang.toUpperCase();
-  let fx = isRu ? eng.ruFindFix(beforeW, rawW) : eng.enFindFix(beforeW, rawW);
-  if (!fx && isRu) fx = eng.checkPostPair(beforeW, rawW);
-  if (fx) {
-    const rep = (rawW[0] === rawW[0].toUpperCase() && rawW[0] !== rawW[0].toLowerCase() && fx.newWord[0])
-      ? fx.newWord[0].toUpperCase() + fx.newWord.slice(1) : fx.newWord;
-    replaceRange(pos - fx.oldWord.length, pos, rep + ' ');
-    perfPill.textContent = `${fx.ms.toFixed(1)} мс`;
-    lastFix = { ts: performance.now(), oldWord: fx.oldWord, newWord: rep };
-    pulseKey('SPACE', [16, 185, 129], 'FIX', 420);
-    showHud('is-fix', 'FIX', `${fx.oldWord} → ${rep}`, `${fx.conf}% · Backspace отменит`, 3200);
-    addLog('is-fix', `FIX ${curLang.toUpperCase()}`, `${fx.oldWord} → ${rep} (${fx.conf}%, ${fx.ms.toFixed(1)} мс)`);
-    return true;
-  }
-  return false;
-}
-
-function handleEnterGuard() {
-  if (!eng.ready || !eng.opts.guard) return false;
-  const { line } = activeLineBeforeCursor();
-  const g = eng.checkGuard(line);
-  if (!g) return false;
-  const now = performance.now();
-  if (guardHoldUntil > now && guardHoldLine === line) {
-    guardHoldUntil = 0;
-    addLog('is-hold', 'GUARD', 'Отправлено повторным Enter');
-    return false;
-  }
-  guardHoldUntil = now + 3000;
-  guardHoldLine = line;
-  pulseKey('ENTER', [239, 68, 68], 'HOLD', 2800);
-  showHud('is-hold', 'GUARD', `Удержано (${g.reason})`, 'Повторный Enter за 3с отправит всё равно', 3000);
-  addLog('is-hold', 'GUARD', `Заблокировано (${g.reason})`);
+  addLog('sug', 'TAB', `+«${curSug.suggestion}» (${curSug.conf}%)`);
+  if (soundOn()) playKeyClick('fix');
+  curSug = null;
+  hideHud();
+  updateGhost();
+  highlightPipeline(['input', 'neural']);
+  renderXRay();
   return true;
 }
 
-function convertCurrentLine() {
-  const s = editor.selectionStart ?? 0;
-  const e = editor.selectionEnd ?? editor.value.length;
+function runPauseComplete() {
+  if (!eng.ready) return;
+  const { line, word } = getLineWord();
+  if (line.trim().length < 2) { curSug = null; hideHud(); updateGhost(); return; }
+  const res = eng.complete(line, word, currentLang);
+  renderXRay();
+  if (res.offering && res.suggestion) {
+    curSug = res;
+    showHud('TAB', res.suggestion, `${res.conf}% · ${res.ms.toFixed(1)} ms`);
+    highlightPipeline(['input', 'neural']);
+  } else {
+    curSug = null;
+    hideHud();
+  }
+  updateGhost();
+  renderRgb();
+}
+
+function handleSpace() {
+  const pos = editor.selectionStart;
+  const before = editor.value.slice(0, pos);
+  const after = editor.value.slice(pos);
+  const line = before.split('\n').pop() || '';
+  const m = line.match(/([^\s]+)$/);
+  let newBefore = before;
+  let fixedLabel = null;
+
+  if (eng.ready && m) {
+    const rawW = m[1];
+    const beforeW = line.slice(0, line.length - rawW.length);
+    const hasRu = [...rawW].some(isRuChar);
+    const hasEn = /[a-zA-Z]/.test(rawW);
+    let finalW = rawW;
+
+    const layRuEn = hasRu ? eng.checkLayoutRuToEnPriority(rawW) : null;
+    const layEnRu = (!layRuEn && hasEn && !hasRu) ? eng.checkLayoutEnToRu(rawW) : null;
+    const lay = layRuEn || layEnRu;
+
+    if (lay) {
+      newBefore = before.slice(0, before.length - rawW.length) + lay.newWord;
+      finalW = lay.newWord;
+      currentLang = lay.targetLang;
+      syncLangBadge();
+      fixedLabel = `${rawW} -> ${lay.newWord}`;
+      addLog('fix', 'LAYOUT', fixedLabel);
+      renderDuelBox({ kind: 'layout', winner: lay.newWord, cands: [{ w: lay.newWord, eb: 3.0, core: 0, phr: 0, prob: 0.98 }, { w: rawW, eb: 0, core: -9, phr: 0, prob: 0.02 }] }, layRuEn ? 'RU->EN' : 'EN->RU');
+      highlightPipeline(['input', 'layout']);
+    } else if (eng.opts.autofix && (hasRu || hasEn)) {
+      const fix = hasRu ? eng.ruFindFix(beforeW, rawW) : eng.enFindFix(beforeW, rawW);
+      if (hasRu) {
+        const insp = eng.inspectFix(beforeW, rawW);
+        if (insp && insp.cands?.length) renderDuelBox(insp);
+      }
+      if (fix && fix.newWord !== rawW) {
+        newBefore = before.slice(0, before.length - rawW.length) + fix.newWord;
+        finalW = fix.newWord;
+        fixedLabel = `${rawW} -> ${fix.newWord}`;
+        addLog('fix', 'FIX', `${fixedLabel} (${fix.conf}% · ${fix.ms.toFixed(1)} ms)`);
+        highlightPipeline(['input', 'hash', 'physics', 'neural']);
+      } else {
+        highlightPipeline(['input', 'hash']);
+      }
+    }
+
+    if (eng.opts.autofix && [...finalW].some(isRuChar)) {
+      const pair = eng.checkPostPair(beforeW, finalW);
+      if (pair) {
+        const idx = newBefore.lastIndexOf(pair.oldWord);
+        if (idx >= 0 && idx + pair.oldWord.length === newBefore.length) {
+          newBefore = newBefore.slice(0, idx) + pair.newWord;
+          fixedLabel = `${pair.oldWord} -> ${pair.newWord}`;
+          addLog('fix', 'CONTEXT', fixedLabel);
+          renderDuelBox({ kind: 'context', winner: pair.newWord, cands: [{ w: pair.newWord, eb: 2.5, core: 0, phr: 2.4, prob: 0.98 }, { w: pair.oldWord, eb: 0, core: 0, phr: -1.8, prob: 0.02 }] }, 'PAIR');
+          highlightPipeline(['input', 'neural', 'context']);
+        }
+      }
+    }
+  }
+
+  editor.value = newBefore + ' ' + after;
+  const np = newBefore.length + 1;
+  editor.setSelectionRange(np, np);
+  curSug = null;
+  if (fixedLabel) {
+    showHud('FIX', fixedLabel, '', false, 2000);
+    if (soundOn()) playKeyClick('fix');
+    flashKey(' ', 'rgba(34, 197, 94, 0.36)', '#22c55e', 420);
+  } else {
+    hideHud();
+  }
+  onTextChanged();
+}
+
+function handleEnter() {
+  const { pos, before, after, line } = getLineWord();
+  if (eng.ready && line.trim()) {
+    const g = eng.checkGuard(line);
+    if (g && !(guardHoldText === line && Date.now() < guardHoldUntil)) {
+      guardHoldText = line;
+      guardHoldUntil = Date.now() + 3500;
+      const msg = uiLang === 'en' ? `HOLD: ${g.reason}` : `УДЕРЖАНО: ${g.reason}`;
+      showHud('GUARD', msg, uiLang === 'en' ? 'Enter 2x to send' : 'Enter ещё раз', true, 3500);
+      addLog('hold', 'GUARD', `${g.reason} (${g.score.toFixed(2)} >= ${g.thr.toFixed(2)})`);
+      highlightPipeline(['input', 'context']);
+      if (soundOn()) playKeyClick('guard');
+      updateGuardMeter(line);
+      renderRgb();
+      return;
+    }
+  }
+  guardHoldText = null;
+  editor.value = before + '\n' + after;
+  editor.setSelectionRange(pos + 1, pos + 1);
+  curSug = null;
+  hideHud();
+  onTextChanged();
+}
+
+function convertActiveLine() {
+  const s = editor.selectionStart;
+  const e = editor.selectionEnd;
   const hasSel = e > s;
   const src = hasSel ? editor.value.slice(s, e) : editor.value;
   if (!src.trim()) return;
-  const { text, lang } = eng.convertSelection(src);
-  if (hasSel) replaceRange(s, e, text);
-  else { editor.value = text; editor.setSelectionRange(text.length, text.length); }
-  curLang = lang; langBadge.textContent = lang.toUpperCase();
-  pulseKey('SPACE', [16, 185, 129], lang.toUpperCase(), 450);
-  showHud('is-fix', 'LINE', `Конвертировано → ${lang.toUpperCase()}`, 'URL и @mentions сохранены', 2400);
-  addLog('is-fix', 'LINE', `Вся строка → ${lang.toUpperCase()}`);
+  const res = eng.convertSelection(src);
+  editor.value = hasSel ? editor.value.slice(0, s) + res.text + editor.value.slice(e) : res.text;
+  currentLang = res.lang;
+  syncLangBadge();
+  addLog('fix', 'LINE', `${src.trim().slice(0, 26)} -> ${res.text.trim().slice(0, 26)}`);
+  highlightPipeline(['input', 'layout']);
+  onTextChanged();
 }
 
-function handleVirtualKey(id, en, ru) {
-  editor.focus();
-  if (id === 'TAB' && offering) {
-    const pos = editor.selectionStart ?? editor.value.length;
-    replaceRange(pos, pos, offering.suggestion);
-    offering = null; hideHud(); return;
-  }
-  if (id === 'ENTER') {
-    if (!handleEnterGuard()) replaceRange(editor.selectionStart, editor.selectionEnd, '\n');
-    return;
-  }
-  if (id === 'BACK') {
-    const p = editor.selectionStart;
-    if (p > 0) replaceRange(p - 1, p, '');
-    return;
-  }
-  if (id === 'SPACE') {
-    if (!handleSpaceFix()) replaceRange(editor.selectionStart, editor.selectionEnd, ' ');
-    clearTimeout(pauseTimer); pauseTimer = setTimeout(runPausePredict, 240); return;
-  }
-  if (['CAPS','LSH','RSH','CTRL','ALT','RALT','FN'].includes(id)) return;
-  const ch = (curLang === 'ru' && ru ? ru : en).toLowerCase();
-  replaceRange(editor.selectionStart, editor.selectionEnd, ch);
-  clearTimeout(pauseTimer); pauseTimer = setTimeout(runPausePredict, 240);
+function onTextChanged() {
+  const { line } = getLineWord();
+  const ruCnt = (line.match(/[а-яА-ЯёЁ]/g) || []).length;
+  const enCnt = (line.match(/[a-zA-Z]/g) || []).length;
+  if (ruCnt > 0 || enCnt > 0) { currentLang = ruCnt >= enCnt ? 'ru' : 'en'; syncLangBadge(); }
+  updateGhost();
+  clearTimeout(pauseTimer);
+  renderXRay();
+  pauseTimer = setTimeout(runPauseComplete, 210);
 }
 
-editor.addEventListener('keydown', (ev) => {
-  const kid = ev.key === ' ' ? 'SPACE' : ev.key === 'Tab' ? 'TAB' : ev.key === 'Enter' ? 'ENTER'
-    : ev.key === 'Backspace' ? 'BACK' : (RU_TO_KEY[ev.key.toLowerCase()] || ev.key.toUpperCase());
-  const kEl = keyNodes.get(kid);
-  if (kEl) { kEl.classList.add('pressed'); setTimeout(() => kEl.classList.remove('pressed'), 110); }
-
-  if (ev.ctrlKey && ev.shiftKey && ev.code === 'KeyL') {
-    ev.preventDefault(); convertCurrentLine(); return;
-  }
-  if (ev.key === 'Tab' && offering) {
-    ev.preventDefault();
-    const pos = editor.selectionStart ?? editor.value.length;
-    replaceRange(pos, pos, offering.suggestion);
-    addLog('is-sug', 'ACCEPT', `+${offering.suggestion}`);
-    offering = null; hideHud();
-    clearTimeout(pauseTimer); pauseTimer = setTimeout(runPausePredict, 240);
-    return;
-  }
-  if (ev.key === 'Backspace' && lastFix && (performance.now() - lastFix.ts) < 3500) {
-    const pos = editor.selectionStart ?? editor.value.length;
-    const expected = lastFix.newWord + ' ';
-    if (editor.value.slice(pos - expected.length, pos) === expected) {
-      ev.preventDefault();
-      replaceRange(pos - expected.length, pos, lastFix.oldWord + ' ');
-      addLog('', 'REVERT', `${lastFix.newWord} → ${lastFix.oldWord}`);
-      showHud('', 'UNDO', `Возвращено: ${lastFix.oldWord}`, '', 1800);
-      lastFix = null; return;
-    }
-  }
-  if (ev.key === ' ' && handleSpaceFix()) {
-    ev.preventDefault();
-    clearTimeout(pauseTimer); pauseTimer = setTimeout(runPausePredict, 260);
-    return;
-  }
-  if (ev.key === 'Enter' && !ev.shiftKey && handleEnterGuard()) {
-    ev.preventDefault(); return;
-  }
-  offering = null; hideHud();
-  clearTimeout(pauseTimer); pauseTimer = setTimeout(runPausePredict, 240);
-});
-
-for (const [id, key] of [['opt-autofix','autofix'],['opt-eyo','eyo'],['opt-grammar','grammar'],['opt-layout','layout'],['opt-guard','guard']]) {
-  document.getElementById(id).addEventListener('change', (e) => { eng.opts[key] = e.target.checked; eng.syncOptions(); });
-}
-document.getElementById('btn-convert').addEventListener('click', convertCurrentLine);
-document.getElementById('btn-clear').addEventListener('click', () => {
-  editor.value = ''; offering = null; lastFix = null; hideHud(); paintPredictions([], curLang, false); editor.focus();
-});
-
-async function runDemo(text, triggerPause, triggerEnter) {
+async function runDemo(text, pauseAfter, triggerEnter) {
   if (!eng.ready) return;
-  editor.value = ''; editor.focus(); offering = null; hideHud();
-  for (const ch of text) {
-    if (ch === ' ') {
-      if (!handleSpaceFix()) replaceRange(editor.value.length, editor.value.length, ' ');
-    } else {
-      replaceRange(editor.value.length, editor.value.length, ch);
+  editor.value = '';
+  curSug = null;
+  hideHud();
+  editor.focus();
+  const tokens = text.split(' ');
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t) {
+      editor.value += t;
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+      onTextChanged();
+      await new Promise((r) => setTimeout(r, 95));
     }
-    await new Promise((r) => setTimeout(r, 32));
+    if (i < tokens.length - 1) {
+      handleSpace();
+      await new Promise((r) => setTimeout(r, 125));
+    }
   }
-  if (triggerPause) runPausePredict();
-  if (triggerEnter) handleEnterGuard();
+  if (pauseAfter) setTimeout(runPauseComplete, 180);
+  if (triggerEnter) setTimeout(handleEnter, 160);
 }
+
+editor.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.shiftKey && (e.key === 'L' || e.key === 'l' || e.code === 'KeyL')) {
+    e.preventDefault(); convertActiveLine(); return;
+  }
+  if (e.key === 'Tab' && curSug?.suggestion) { e.preventDefault(); acceptSuggestion(); return; }
+  if (e.key === ' ' && !e.ctrlKey && !e.altKey) { e.preventDefault(); handleSpace(); return; }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEnter(); return; }
+  if (soundOn() && e.key.length === 1) playKeyClick('normal');
+  const kEl = keyEls.get(e.key.toLowerCase());
+  if (kEl) { kEl.classList.add('pressed'); setTimeout(() => kEl.classList.remove('pressed'), 95); }
+});
+editor.addEventListener('input', onTextChanged);
+editor.addEventListener('scroll', () => { ghostLayer.scrollTop = editor.scrollTop; });
+
 document.querySelectorAll('.chip[data-demo]').forEach((btn) => {
   btn.addEventListener('click', () => runDemo(btn.dataset.demo, btn.dataset.pause === '1', btn.dataset.enter === '1'));
 });
+$('btn-convert').addEventListener('click', convertActiveLine);
+$('btn-clear').addEventListener('click', () => {
+  editor.value = ''; curSug = null; guardHoldText = null; hideHud(); updateGhost(); renderXRay('доброе ', 'ru');
+});
+for (const [id, key] of [['opt-autofix','autofix'],['opt-eyo','eyo'],['opt-grammar','grammar'],['opt-layout','layout'],['opt-guard','guard']]) {
+  $(id).addEventListener('change', (e) => { eng.opts[key] = e.target.checked; eng.syncOptions(); });
+}
+document.querySelectorAll('.ls-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    uiLang = btn.dataset.uiLang || 'ru';
+    document.querySelectorAll('.ls-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    applyI18n(uiLang); refreshPipeline(); renderDuels(eng); initBenchmarks();
+    if (eng.phraseReady) {
+      loadPill.textContent = uiLang === 'en' ? '4 neural nets active · 0 B sent' : '4 нейросети активны · 0 Б в сеть';
+    }
+    renderXRay(editor.value ? null : 'доброе ', editor.value ? null : 'ru');
+  });
+});
+document.querySelectorAll('.km-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    kbMode = btn.dataset.kbMode || 'top3';
+    document.querySelectorAll('.km-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    renderRgb();
+  });
+});
+$('btn-run-duels').addEventListener('click', () => runDuels(eng));
 
 buildKeyboard();
-eng.init((pct, msg) => {
-  loadPill.textContent = msg;
-  if (pct >= 100) loadPill.className = 'pill pill-ready';
-}).then(() => addLog('is-fix', 'WASM', 'Движок готов: 100% локально в браузере (0 Б в облако)'))
-  .catch((err) => { loadPill.textContent = 'Ошибка загрузки WASM: ' + err.message; });
+initPipeline(() => uiLang);
+initPhysicsLab();
+renderDuels(eng);
+initBenchmarks();
+
+eng.init(
+  (pct, label) => {
+    loadPill.textContent = label;
+    if (pct >= 100) loadPill.classList.add('ready');
+  },
+  (tag, state) => {
+    setLed(tag, state);
+    if (tag === 'encore' && state === 'ready') {
+      renderXRay('доброе ', 'ru');
+      const sample = eng.inspectFix('надо ', 'учится');
+      if (sample) renderDuelBox(sample, 'LIVE: учится');
+      highlightPipeline(['input', 'hash', 'neural']);
+    }
+    if (tag === 'ruphrase' && state === 'ready') {
+      renderXRay(editor.value ? null : 'доброе ', editor.value ? null : 'ru');
+      if (!editor.value) {
+        const sample = eng.inspectFix('надо ', 'учится');
+        if (sample) renderDuelBox(sample, 'LIVE: учится');
+      }
+      runDuels(eng);
+    }
+  }
+).catch((err) => {
+  loadPill.textContent = `WASM Error: ${err.message}`;
+  addLog('hold', 'ERR', err.message);
+});

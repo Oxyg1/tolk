@@ -1129,4 +1129,142 @@ impl RuEngine {
             None
         }
     }
+
+    #[allow(dead_code)]
+    pub fn inspect_next_json(&mut self, line: &str) -> String {
+        let mut chars_json = String::from("[");
+        let mut entropy = 0.0f32;
+        if self.core.is_some() {
+            self.core_feed(line);
+            let logits = self.core.as_ref().unwrap().logits.clone();
+            let mut lsm = vec![0.0f32; logits.len()];
+            log_softmax(&logits, &mut lsm);
+            let mut probs: Vec<(char, f32)> = Vec::new();
+            for i in 1..logits.len() {
+                let p = lsm[i].exp();
+                if p > 1e-6 { entropy -= p * p.log2(); }
+                let ch = self.core_i2c[i];
+                if is_ru_letter(ch) || ch == ' ' {
+                    probs.push((ch, p));
+                }
+            }
+            probs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            for (idx, (ch, p)) in probs.iter().enumerate() {
+                if idx > 0 { chars_json.push(','); }
+                let cs = if *ch == ' ' { " ".to_string() } else { ch.to_string() };
+                chars_json.push_str(&format!("[\"{}\",{:.4}]", cs, p));
+            }
+        }
+        chars_json.push(']');
+
+        let mut words_json = String::from("[");
+        let mut toks_json = String::from("[");
+        if self.phrase.is_some() && !line.trim().is_empty() {
+            let ids = self.phrase_tokenize(line);
+            for (idx, &tid) in ids.iter().enumerate() {
+                if idx > 0 { toks_json.push(','); }
+                let label = if tid == 0 { "<BOS>" } else if tid == 2 { "<UNK>" } else if tid == 3 { "<NUM>" } else { self.phrase_vocab.get(tid).map_or("?", |s| s.as_str()) };
+                toks_json.push_str(&format!("[\"{}\",{}]", label.replace('"', ""), tid));
+            }
+            let p = self.phrase.as_mut().unwrap();
+            let last = ids.len() - 1;
+            for (pos, &tid) in ids.iter().enumerate() { p.step_token(tid, pos, pos == last); }
+            let logits = &p.logits;
+            let mut m = f32::NEG_INFINITY;
+            for &v in logits { if v > m { m = v; } }
+            let mut sum_e = 0.0f32;
+            for &v in logits { sum_e += (v - m).exp(); }
+            let mut topw: Vec<(usize, f32)> = Vec::new();
+            for i in 4..logits.len() {
+                if self.phrase_word_mask[i] {
+                    let pr = (logits[i] - m).exp() / sum_e;
+                    if pr >= 0.005 { topw.push((i, pr)); }
+                }
+            }
+            topw.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            for (idx, &(tid, pr)) in topw.iter().take(6).enumerate() {
+                if idx > 0 { words_json.push(','); }
+                let w = if self.eyo_enabled { self.phrase_vocab[tid].clone() } else { norm_ru(&self.phrase_vocab[tid]) };
+                words_json.push_str(&format!("[\"{}\",{:.4}]", w, pr));
+            }
+        }
+        words_json.push(']');
+        toks_json.push(']');
+        format!("{{\"entropy\":{:.3},\"chars\":{},\"words\":{},\"tokens\":{}}}", entropy, chars_json, words_json, toks_json)
+    }
+
+    #[allow(dead_code)]
+    pub fn inspect_fix_json(&mut self, prefix_before: &str, word: &str) -> String {
+        let raw_low = norm_keep_yo(word);
+        let low = norm_ru(word);
+        if let Some((rep, conf)) = self.check_hyphen_grammar(&low) {
+            return format!("{{\"kind\":\"grammar\",\"rule\":\"hyphen\",\"winner\":\"{}\",\"conf\":{},\"cands\":[{{\"w\":\"{}\",\"eb\":3.0,\"core\":0,\"phr\":0,\"prob\":0.99}}]}}", rep, conf, rep);
+        }
+        if self.is_valid(&low) {
+            if low.chars().count() >= 6 && (low.ends_with("тся") || low.ends_with("ться")) {
+                let twin = if low.ends_with("ться") { format!("{}тся", &low[..low.len() - "ться".len()]) } else { format!("{}ться", &low[..low.len() - "тся".len()]) };
+                if self.is_valid(&twin) && self.core.is_some() {
+                    let pair = vec![low.clone(), twin.clone()];
+                    let lm_s = self.core_score_candidates(prefix_before, &pair);
+                    let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &pair);
+                    let p0 = if !ph_s.is_empty() { ph_s.get(&low).copied().unwrap_or(ph_unk) } else { 0.0 };
+                    let p1 = if !ph_s.is_empty() { ph_s.get(&twin).copied().unwrap_or(ph_unk) } else { 0.0 };
+                    let s0 = lm_s[0] + 0.35 * p0;
+                    let s1 = lm_s[1] + 0.35 * p1;
+                    let margin = s1 - s0;
+                    let pr1 = 1.0 / (1.0 + (-margin).exp());
+                    let winner = if margin >= 1.75 { &twin } else { &low };
+                    return format!("{{\"kind\":\"tsya\",\"winner\":\"{}\",\"margin\":{:.2},\"thr\":1.75,\"cands\":[{{\"w\":\"{}\",\"eb\":0,\"core\":{:.2},\"phr\":{:.2},\"prob\":{:.3}}},{{\"w\":\"{}\",\"eb\":0,\"core\":{:.2},\"phr\":{:.2},\"prob\":{:.3}}}]}}",
+                        winner, margin, twin, lm_s[1], p1, pr1, low, lm_s[0], p0, 1.0 - pr1);
+                }
+            }
+            if let Some(yo) = self.eyo_ctx.get(&fnv64(&raw_low)).cloned() {
+                if self.phrase.is_some() && !prefix_before.trim().is_empty() {
+                    if let (Some(&te), Some(&ty)) = (self.phrase_w2i.get(&fnv64(&raw_low)), self.phrase_w2i.get(&fnv64(&yo))) {
+                        if te != ty && self.phrase_forward(prefix_before, false) {
+                            let p = self.phrase.as_mut().unwrap();
+                            let hv = p.final_norm_into_h().to_vec();
+                            let le = p.tok.dot_row_f32(te, &hv);
+                            let lyo = p.tok.dot_row_f32(ty, &hv);
+                            let thr = if raw_low == "все" { -0.50 } else { 0.8 };
+                            let margin = lyo - le;
+                            let pr_yo = 1.0 / (1.0 + (-(margin - thr)).exp());
+                            let winner = if margin >= thr { &yo } else { &raw_low };
+                            return format!("{{\"kind\":\"eyo\",\"winner\":\"{}\",\"margin\":{:.2},\"thr\":{:.2},\"cands\":[{{\"w\":\"{}\",\"eb\":0,\"core\":0,\"phr\":{:.2},\"prob\":{:.3}}},{{\"w\":\"{}\",\"eb\":0,\"core\":0,\"phr\":{:.2},\"prob\":{:.3}}}]}}",
+                                winner, margin, thr, yo, lyo, pr_yo, raw_low, le, 1.0 - pr_yo);
+                        }
+                    }
+                }
+            }
+            return format!("{{\"kind\":\"valid\",\"winner\":\"{}\",\"cands\":[]}}", word);
+        }
+        let cands = self.collect_candidates(&low);
+        if cands.is_empty() { return "{\"kind\":\"none\",\"cands\":[]}".to_string(); }
+        let best_eb = cands.values().map(|v| v.2).fold(-9.0f32, f32::max);
+        let best_d1 = cands.iter().filter(|(_, v)| v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
+        let drop_d2 = best_eb >= 1.4 || (best_eb >= 0.90 && best_d1 >= 10);
+        let mut pool: Vec<(String, f32, u32, f32)> = cands.into_iter().filter(|(_, v)| !(drop_d2 && v.2 < 0.35)).map(|(k, (sc, fr, eb))| (k, sc, fr, eb)).collect();
+        pool.sort_by(|a, b| (b.3 * 3.0 + (b.2.max(1) as f32).ln()).partial_cmp(&(a.3 * 3.0 + (a.2.max(1) as f32).ln())).unwrap_or(std::cmp::Ordering::Equal));
+        pool.truncate(5);
+        let ws: Vec<String> = pool.iter().map(|x| x.0.clone()).collect();
+        let lm_s = self.core_score_candidates(prefix_before, &ws);
+        let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &ws);
+        let mut rows: Vec<(String, f32, f32, f32, f32)> = Vec::new();
+        for (i, (w, _sc, fr, eb)) in pool.into_iter().enumerate() {
+            let pval = if !ph_s.is_empty() && !w.contains(' ') { ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
+            let tot = lm_s[i] + 0.20 * pval + eb + 0.10 * (fr.max(1) as f32).ln();
+            rows.push((w, eb, lm_s[i], pval, tot));
+        }
+        rows.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap_or(std::cmp::Ordering::Equal));
+        let m = rows[0].4;
+        let exps: Vec<f32> = rows.iter().map(|r| (r.4 - m).max(-20.0).exp()).collect();
+        let se: f32 = exps.iter().sum();
+        let mut cj = String::from("[");
+        for (i, r) in rows.iter().enumerate() {
+            if i > 0 { cj.push(','); }
+            cj.push_str(&format!("{{\"w\":\"{}\",\"eb\":{:.2},\"core\":{:.2},\"phr\":{:.2},\"prob\":{:.3}}}", r.0, r.1, r.2, r.3, exps[i] / se));
+        }
+        cj.push(']');
+        format!("{{\"kind\":\"typo\",\"winner\":\"{}\",\"cands\":{}}}", rows[0].0, cj)
+    }
 }

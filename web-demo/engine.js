@@ -70,8 +70,8 @@ export class TolkWasmEngine {
     if (onStep) onStep(bytes.length);
   }
 
-  async init(onProgress) {
-    onProgress?.(5, 'Компиляция Rust WebAssembly (325 КБ)...');
+  async init(onProgress, onModelState) {
+    onProgress?.(5, 'Компиляция Rust WebAssembly (402 КБ)...');
     const resp = await fetch('./assets/tolk.wasm');
     const wasmBytes = await resp.arrayBuffer();
     const { instance } = await WebAssembly.instantiate(wasmBytes, {});
@@ -80,26 +80,28 @@ export class TolkWasmEngine {
     this.w.wasm_init();
 
     const fastFiles = [
-      [3, './assets/ru_dict_nat.bin', 'Русский словарь (50K)...', 25],
-      [1, './assets/ru_core_nat.bin', 'Нейросеть RuCore v2 (1.1 МБ)...', 52],
-      [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 64],
-      [6, './assets/ru_guard.bin', 'RuGuard INT8 (4 КБ)...', 70],
-      [8, './assets/en_dict_nat.bin', 'Английский словарь (45K)...', 82],
-      [7, './assets/en_core_nat.bin', 'Нейросеть EnCore v1 (545 КБ)...', 96],
+      [3, './assets/ru_dict_nat.bin', 'Русский словарь (50K)...', 24, null],
+      [1, './assets/ru_core_nat.bin', 'RuCore v2 (1.1 МБ)...', 52, 'rucore'],
+      [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 64, null],
+      [6, './assets/ru_guard.bin', 'RuGuard INT8 (4 КБ)...', 72, 'guard'],
+      [8, './assets/en_dict_nat.bin', 'Английский словарь (45K)...', 84, null],
+      [7, './assets/en_core_nat.bin', 'EnCore v1 (545 КБ)...', 96, 'encore'],
     ];
-    for (const [kind, url, label, pct] of fastFiles) {
+    for (const [kind, url, label, pct, tag] of fastFiles) {
       onProgress?.(pct, label);
       await this.loadBlob(kind, url);
+      if (tag) onModelState?.(tag, 'ready');
     }
     this.syncOptions();
     this.ready = true;
-    onProgress?.(100, 'Готово! Подгружаю RuPhrase v2 (24K слов) в фоне...');
+    onModelState?.('ruphrase', 'loading');
+    onProgress?.(100, 'Ядро готово · загружаю RuPhrase v2 (10.7 МБ)...');
 
-    // Background non-blocking upgrade to 2-3 word phrase completions
     this.loadBlob(2, './assets/ru_phrase_nat.bin').then(() => {
       this.phraseReady = true;
-      onProgress?.(100, 'Все 4 нейросети активны (RuCore v2 + RuPhrase v2 + RuGuard + EnCore v1)');
-    }).catch(() => {});
+      onModelState?.('ruphrase', 'ready');
+      onProgress?.(100, '4 нейросети активны · 0 Б в сеть');
+    }).catch(() => onModelState?.('ruphrase', 'err'));
   }
 
   syncOptions() {
@@ -224,10 +226,36 @@ export class TolkWasmEngine {
 
   checkGuard(line) {
     if (!this.opts.guard) return null;
-    if (SECRET_RE.test(line)) return { reason: 'секрет / PIN', score: 1.0 };
+    if (SECRET_RE.test(line)) return { reason: 'секрет / PIN', score: 1.0, thr: 0.9, kind: 'secret' };
     const sc = this._withStr(line, (p, n) => this.w.wasm_ru_guard(p, n));
     const thr = this.w.wasm_ru_guard_thr();
-    if (sc >= thr) return { reason: 'грубость', score: sc };
+    if (sc >= thr) return { reason: 'грубость', score: sc, thr, kind: 'toxic' };
     return null;
+  }
+
+  guardTelemetry(line) {
+    if (!this.ready) return { score: 0, thr: 0.9, secret: false };
+    const secret = SECRET_RE.test(line);
+    const score = this._withStr(line, (p, n) => this.w.wasm_ru_guard(p, n));
+    const thr = this.w.wasm_ru_guard_thr();
+    return { score, thr, secret };
+  }
+
+  inspectNext(line, lang) {
+    if (!this.ready || !this.w.wasm_inspect_next) return null;
+    const t0 = performance.now();
+    const raw = this._withStr(line, (lp, ln) => this._readRes(this.w.wasm_inspect_next(lp, ln, lang === 'ru' ? 1 : 0)));
+    const ms = performance.now() - t0;
+    try { return { ...JSON.parse(raw), ms }; } catch { return null; }
+  }
+
+  inspectFix(prefixBefore, word) {
+    if (!this.ready || !this.w.wasm_inspect_fix) return null;
+    const t0 = performance.now();
+    const raw = this._withStr(prefixBefore, (pp, pn) =>
+      this._withStr(word, (wp, wn) => this._readRes(this.w.wasm_inspect_fix(pp, pn, wp, wn)))
+    );
+    const ms = performance.now() - t0;
+    try { return { ...JSON.parse(raw), ms }; } catch { return null; }
   }
 }

@@ -9,13 +9,19 @@ pinned: false
 license: mit
 ---
 
-# Tolk: Local RU + EN Neural Keyboard (WebAssembly Demo)
+# Tolk: Local RU + EN Neural Keyboard (WebAssembly Lab)
 
-100% local, zero-server Russian + English AI typing assistant compiled from pure Rust to WebAssembly (`325 KB`) with four original INT8 SwiGLU+RoPE Transformers:
+100% local, zero-server Russian + English AI typing assistant compiled from pure Rust to WebAssembly (`402 KB`) with four original INT8 SwiGLU+RoPE Transformers:
 
-- **RuCore v2** (`1.1 MB`, 6-layer SwiGLU+RoPE char Transformer)
+- **RuCore v2** (`1.12 MB`, 6-layer SwiGLU+RoPE char Transformer)
 - **RuPhrase v2** (`10.7 MB`, 6-layer SwiGLU+RoPE 24K-word Transformer with native `ё`)
-- **RuGuard** (`4 KB`, INT8 toxicity + secret Enter Guard)
 - **EnCore v1** (`545 KB`, 5-layer SwiGLU+RoPE English char Transformer)
+- **RuGuard** (`4 KB`, INT8 toxicity + secret Enter Guard)
 
-Everything runs inside your browser tab at ~1–3 ms per keystroke. Zero text leaves your device. Inspired by [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard).
+## Inside this interactive Space
+- **Live Neural X-Ray**: real token IDs, Shannon entropy `H` (bits), next-character softmax bars, next-word KV-cache probabilities, candidate competition score table (`Phys` + `Core` + `Phrase`), and live `RuGuard` meter.
+- **Dual-mode 65% RGB Keyboard**: Top-3 + Tab/Guard mode OR full 33-key live Softmax Heatmap (mirroring Windows OpenRGB SDK).
+- **Interactive Architecture & JCUKEN Physics Matrix**: click any of 6 Rust pipeline stages and hover any key to inspect real Euclidean neighbor distances (`r <= 1.38`).
+- **6 Live Context Duels**: execute 12 tricky Russian/bilingual pairs (`всё/все`, `-тся/-ться`, `одеть/надеть`, `кампания/компания`, `ghbdtn`/`пшерги`, Enter Guard) live in WebAssembly.
+
+Zero text leaves your device. Inspired by [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard).

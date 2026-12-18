@@ -369,4 +369,30 @@ impl EnEngine {
         let min_p = if scored[0].2 < 0.35 { 0.78 } else { 0.62 };
         if post >= min_p { Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32)) } else { None }
     }
+
+    #[allow(dead_code)]
+    pub fn inspect_next_json(&mut self, line: &str) -> String {
+        let mut cj = String::from("[");
+        let mut entropy = 0.0f32;
+        if self.core.is_some() {
+            self.core_feed(line);
+            let logits = self.core.as_ref().unwrap().logits.clone();
+            let mut lsm = vec![0.0f32; logits.len()];
+            log_softmax(&logits, &mut lsm);
+            let mut probs: Vec<(char, f32)> = Vec::new();
+            for i in 1..logits.len() {
+                let p = lsm[i].exp();
+                if p > 1e-6 { entropy -= p * p.log2(); }
+                let ch = self.i2c[i];
+                if ch.is_ascii_lowercase() || ch == ' ' { probs.push((ch, p)); }
+            }
+            probs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            for (idx, (ch, p)) in probs.iter().enumerate() {
+                if idx > 0 { cj.push(','); }
+                cj.push_str(&format!("[\"{}\",{:.4}]", ch, p));
+            }
+        }
+        cj.push(']');
+        format!("{{\"entropy\":{:.3},\"chars\":{},\"words\":[],\"tokens\":[]}}", entropy, cj)
+    }
 }
