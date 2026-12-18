@@ -180,6 +180,19 @@ export class TolkWasmEngine {
     return null;
   }
 
+  checkLayoutRuToEnPriority(rawWord) {
+    if (!this.opts.layout || rawWord.length < 4 || rawWord.length > 20) return null;
+    const low = normRu(rawWord);
+    if (this.ruIsValid(low)) return null;
+    const mapped = [...rawWord].map((c) => RU2EN[c] ?? c).join('');
+    const mlow = mapped.toLowerCase();
+    const hot = new Set(['github','python','docker','chrome','google','hello','world','stop','start','check','thanks','please','sorry','local','model','rust','wasm','linux','windows','macos','discord','telegram']);
+    if (/^[a-z]+$/.test(mlow) && hot.has(mlow)) {
+      return { oldWord: rawWord, newWord: mapped, targetLang: 'en', conf: 98 };
+    }
+    return null;
+  }
+
   convertSelection(text) {
     if (!text) return { text: '', lang: 'ru' };
     const lat = (text.match(/[a-zA-Z]/g) || []).length;

@@ -168,14 +168,14 @@ function handleSpaceFix() {
   const beforeW = line.slice(0, line.length - rawW.length);
   const isAscii = /^[\x21-\x7e]+$/.test(rawW);
 
-  // 1. Wrong-layout EN -> RU rescue (ghbdtn -> привет)
-  if (isAscii && eng.opts.layout) {
-    const sw = eng.checkLayoutEnToRu(rawW);
+  // 1. Wrong-layout EN -> RU and priority tech RU -> EN rescue (ghbdtn -> привет, пшерги -> github)
+  if (eng.opts.layout) {
+    const sw = isAscii ? eng.checkLayoutEnToRu(rawW) : eng.checkLayoutRuToEnPriority(rawW);
     if (sw) {
       replaceRange(pos - rawW.length, pos, sw.newWord + ' ');
-      curLang = 'ru'; langBadge.textContent = 'RU';
+      curLang = sw.targetLang; langBadge.textContent = curLang.toUpperCase();
       lastFix = { ts: performance.now(), oldWord: sw.oldWord, newWord: sw.newWord };
-      pulseKey('SPACE', [16, 185, 129], 'RU', 450);
+      pulseKey('SPACE', [16, 185, 129], curLang.toUpperCase(), 450);
       showHud('is-fix', 'LAYOUT', `${sw.oldWord} → ${sw.newWord}`, 'Backspace отменит', 3000);
       addLog('is-fix', 'LAYOUT', `${sw.oldWord} → ${sw.newWord}`);
       return true;

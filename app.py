@@ -158,6 +158,7 @@ class MakesSenseApp:
         self._lang = 'en'
         self._raw_token = ''
         self._last_fix = None
+        self._revert_counts: dict[str, int] = {}
 
     def _record(self, msg: str) -> None:
         log(msg)
@@ -235,6 +236,7 @@ class MakesSenseApp:
         self._holding = False
         self._pause_checked = True
         self._raw_token = ''
+        self._last_fix = None
         self.en.reset()
         self.ru.reset()
         self.hud.hide()
@@ -289,8 +291,11 @@ class MakesSenseApp:
             self._offering = res.get('offering', False)
             if res.get('swallow') and res.get('accepted'):
                 suffix = res['accepted']
+                if self._raw_token and len(self._raw_token) >= 2 and self._raw_token.isupper():
+                    suffix = suffix.upper()
                 self.stats['completed'] += 1
                 self._record(f'TAB ({self._lang}): +{suffix!r}')
+                self._last_fix = None
                 threading.Timer(0.008, lambda: send_text(suffix)).start()
                 self.hud.hide()
                 return True
@@ -320,12 +325,18 @@ class MakesSenseApp:
             return False
 
         if vk == VK_BACK:
-            if self._last_fix and (time.monotonic() - self._last_fix[0]) < 3.5:
+            # Revert ONLY if Backspace is pressed immediately after the fix (no new chars typed!)
+            if self._last_fix and not self._raw_token and (time.monotonic() - self._last_fix[0]) < 3.5:
                 _, old_w, new_w, lang, is_layout = self._last_fix
                 self._last_fix = None
+                learned = False
                 if lang == 'ru' and not is_layout:
-                    self.ru.learn_word(old_w)
-                threading.Timer(0.008, self._revert_fix, args=(old_w, new_w, is_layout)).start()
+                    key = old_w.lower().replace('ё', 'е')
+                    self._revert_counts[key] = self._revert_counts.get(key, 0) + 1
+                    if self._revert_counts[key] >= 2:
+                        self.ru.learn_word(old_w)
+                        learned = True
+                threading.Timer(0.008, self._revert_fix, args=(old_w, new_w, is_layout, learned)).start()
                 return True
             self._last_fix = None
             self._raw_token = self._raw_token[:-1]
@@ -351,7 +362,10 @@ class MakesSenseApp:
             self._reset_context()
             return False
 
-        # Check EN -> RU Neural Layout Switcher on Space BEFORE English processing
+        # Any new character typed immediately cancels the pending Backspace-undo of the previous fix!
+        self._last_fix = None
+
+        # Check EN -> RU and priority TECH RU -> EN (e.g. 'пшерги' -> 'github') BEFORE typo fixes!
         tok_space = ''
         if ch == ' ' and self._raw_token:
             tok_space = self._raw_token
@@ -362,6 +376,14 @@ class MakesSenseApp:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.ru.line = (self.ru.line + new_w + ' ')[-128:]
+                    threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
+                    return True
+            elif self.cfg.get('layout_switch', True) and self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
+                sw = self.layout.check_ru_to_en_priority(tok_space)
+                if sw:
+                    old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
+                    self._lang = tlang
+                    self.en.reset()
                     threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
                     return True
         elif ch == ' ':
@@ -458,7 +480,9 @@ class MakesSenseApp:
         set_clipboard_text(old_clip)
 
     def _apply_fix(self, old_word: str, new_word: str, conf: int) -> None:
-        if old_word and old_word[0].isupper() and new_word and new_word[0].islower():
+        if old_word and len(old_word) >= 2 and old_word.isupper():
+            new_word = new_word.upper()
+        elif old_word and old_word[0].isupper() and new_word and new_word[0].islower():
             new_word = new_word[0].upper() + new_word[1:]
         self.stats['fixed'] += 1
         self._record(f'FIX ({self._lang}): {old_word} -> {new_word} ({conf}%)')
@@ -478,11 +502,11 @@ class MakesSenseApp:
         switch_window_layout(target_lang)
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Раскладка → {target_lang.upper()} | Backspace — отменить', ttl_ms=2600)
 
-    def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False) -> None:
+    def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False, learned: bool = False) -> None:
         self._record(f'REVERT: {new_word} -> {old_word}')
         send_backspaces(len(new_word) + 1)
         send_text(old_word + ' ')
-        sub = 'Возвращено' if is_layout else 'Слово добавлено в словарь'
+        sub = 'Слово добавлено в словарь' if learned else 'Возвращено (повторная отмена добавит в словарь)'
         self.hud.show_event('status', f'Отменено: {old_word}', sub, ttl_ms=2000)
 
     def _pause_loop(self) -> None:

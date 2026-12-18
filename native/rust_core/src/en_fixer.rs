@@ -344,21 +344,29 @@ impl EnEngine {
         let mut pool: Vec<(String, f32, u32)> = cands.into_iter().map(|(k, (eb, fr))| (k, eb, fr)).collect();
         pool.sort_by(|a, b| (b.1 * 3.0 + (b.2.max(1) as f32).ln()).partial_cmp(&(a.1 * 3.0 + (a.2.max(1) as f32).ln())).unwrap_or(std::cmp::Ordering::Equal));
         pool.truncate(6);
+        let solo_ok = |w: &str, eb: f32, fr: u32| -> bool {
+            if w.len() <= 3 && eb < 2.2 { return fr >= 2500; }
+            if eb < 0.35 { return fr >= 600; }
+            fr >= 200
+        };
         if pool.len() == 1 {
-            return if pool[0].2 >= 40 { Some((pool[0].0.clone(), 98)) } else { None };
+            return if solo_ok(&pool[0].0, pool[0].1, pool[0].2) { Some((pool[0].0.clone(), 98)) } else { None };
         }
         let ws: Vec<String> = pool.iter().map(|x| x.0.clone()).collect();
         let lms = self.score_candidates(prefix_before, &ws);
-        let mut scored: Vec<(String, f32)> = pool.iter().enumerate()
-            .filter(|(_, x)| x.2 >= 30)
-            .map(|(i, (w, eb, fr))| (w.clone(), lms[i] + eb + 0.12 * ((*fr).max(1) as f32).ln()))
+        let mut scored: Vec<(String, f32, f32, u32)> = pool.iter().enumerate()
+            .filter(|(_, x)| !(x.0.len() <= 3 && x.1 < 2.2 && x.2 < 2500) && x.2 >= 80)
+            .map(|(i, (w, eb, fr))| (w.clone(), lms[i] + eb + 0.12 * ((*fr).max(1) as f32).ln(), *eb, *fr))
             .collect();
         if scored.is_empty() { return None; }
         scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        if scored.len() == 1 { return Some((scored[0].0.clone(), 98)); }
+        if scored.len() == 1 {
+            return if solo_ok(&scored[0].0, scored[0].2, scored[0].3) { Some((scored[0].0.clone(), 98)) } else { None };
+        }
         let m = scored[0].1;
         let exps: Vec<f32> = scored.iter().map(|x| (x.1 - m).max(-20.0).exp()).collect();
         let post = exps[0] / exps.iter().sum::<f32>();
-        if post >= 0.58 { Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32)) } else { None }
+        let min_p = if scored[0].2 < 0.35 { 0.78 } else { 0.62 };
+        if post >= min_p { Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32)) } else { None }
     }
 }

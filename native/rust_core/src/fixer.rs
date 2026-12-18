@@ -568,7 +568,7 @@ impl RuEngine {
         let n_pos = self.phrase_forward_len(line, true);
         if n_pos <= 1 { return (String::new(), 0.0); }
         let (id1, p1, p1_2) = self.top2_phrase_word();
-        let strong1 = p1 >= 0.24 || (p1 >= 0.17 && p1 >= p1_2 * 3.5);
+        let strong1 = p1 >= 0.34 || (p1 >= 0.25 && p1 >= p1_2 * 4.0);
         if id1 < 4 || !strong1 || self.phrase_vocab[id1].chars().count() < 3 {
             return (String::new(), p1);
         }
@@ -756,7 +756,7 @@ impl RuEngine {
                 let is_fat = (i > 0 && is_adj(chars[i], chars[i - 1])) || (i + 1 < n && is_adj(chars[i], chars[i + 1]));
                 if is_dup { add(&mut cands, d1, (fr as f32) * 5.0, fr, 2.6); }
                 else if is_fat { add(&mut cands, d1, (fr as f32) * 2.5, fr, 1.4); }
-                else { add(&mut cands, d1, (fr as f32) * 1.1, fr, 0.15); }
+                else { add(&mut cands, d1, (fr as f32) * 1.4, fr, if n >= 6 { 0.95 } else { 0.45 }); }
             }
         }
 
@@ -1068,8 +1068,8 @@ impl RuEngine {
         if cands.is_empty() { return None; }
 
         let best_eb = cands.values().map(|v| v.2).fold(-9.0f32, f32::max);
-        let best_d1_real_fr = cands.iter().filter(|(_, v)| v.2 >= 1.4).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
-        let drop_d2 = best_eb >= 2.3 || (best_eb >= 1.4 && best_d1_real_fr >= 50);
+        let best_d1_real_fr = cands.iter().filter(|(_, v)| v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
+        let drop_d2 = best_eb >= 1.4 || (best_eb >= 0.90 && best_d1_real_fr >= 10);
         let mut pool: Vec<(String, f32, u32, f32)> = cands.into_iter()
             .filter(|(_, v)| !(drop_d2 && v.2 < 0.35))
             .map(|(k, (sc, fr, eb))| (k, sc, fr, eb))
@@ -1081,9 +1081,16 @@ impl RuEngine {
         });
         pool.truncate(6);
 
+        let solo_ok = |w: &str, rfr: u32, fr: u32, eb: f32| -> bool {
+            if eb < 0.35 { return clen >= 5 && rfr >= 150; }
+            if clen == 4 && w.chars().count() <= 3 && eb < 2.2 { return rfr >= 1500; }
+            let min_solo = if eb >= 0.9 && clen >= 5 { 5 } else { 25 };
+            fr >= min_solo
+        };
+
         if pool.len() == 1 {
-            let min_solo = if pool[0].3 >= 0.3 && clen >= 5 { 5 } else { 25 };
-            return if pool[0].2 >= min_solo { Some((pool[0].0.clone(), 99)) } else { None };
+            let rfr = self.raw_freq(&pool[0].0);
+            return if solo_ok(&pool[0].0, rfr, pool[0].2, pool[0].3) { Some((pool[0].0.clone(), 99)) } else { None };
         }
 
         let words: Vec<String> = pool.iter().map(|x| x.0.clone()).collect();
@@ -1091,6 +1098,7 @@ impl RuEngine {
         let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &words);
         let mut scored: Vec<(String, f32, u32, f32)> = Vec::new();
         for (i, (w, _sc, fr, eb)) in pool.into_iter().enumerate() {
+            if clen == 4 && w.chars().count() <= 3 && eb < 2.2 && self.raw_freq(&w) < 1500 { continue; }
             let min_fr = if eb >= 1.2 && clen >= 5 { 5 } else { 20 };
             if fr < min_fr { continue; }
             let sw = if !ph_s.is_empty() && !w.contains(' ') { 0.20 * ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
@@ -1100,14 +1108,21 @@ impl RuEngine {
         if scored.is_empty() { return None; }
         scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         if scored.len() == 1 {
-            let min_solo = if scored[0].3 >= 0.3 && clen >= 5 { 5 } else { 25 };
-            return if scored[0].2 >= min_solo { Some((scored[0].0.clone(), 99)) } else { None };
+            let rfr = self.raw_freq(&scored[0].0);
+            return if solo_ok(&scored[0].0, rfr, scored[0].2, scored[0].3) { Some((scored[0].0.clone(), 99)) } else { None };
         }
         let m = scored[0].1;
         let exps: Vec<f32> = scored.iter().map(|x| (x.1 - m).max(-20.0).exp()).collect();
         let sum_e: f32 = exps.iter().sum();
         let post = exps[0] / sum_e;
         let ratio = exps[0] / exps[1].max(1e-9);
+        let top_eb = scored[0].3;
+        if top_eb < 0.35 {
+            if post >= 0.78 && self.raw_freq(&scored[0].0) >= 120 {
+                return Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32));
+            }
+            return None;
+        }
         if post >= 0.58 || (post >= 0.45 && ratio >= 1.55) {
             Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32))
         } else {

@@ -139,6 +139,22 @@ class LayoutSwitcher:
                 return {'oldWord': raw_word, 'newWord': fx['newWord'], 'targetLang': 'ru', 'conf': fx['conf']}
         return None
 
+    def check_ru_to_en_priority(self, raw_word: str) -> dict | None:
+        """High-confidence RU -> EN switch for unmistakable tech/common words (e.g. 'пшерги' -> 'github')
+        BEFORE 2-edit Russian deletion guesses can hijack them into 'перми'."""
+        if len(raw_word) < 4 or len(raw_word) > 20:
+            return None
+        low = raw_word.lower().replace('ё', 'е')
+        if self._ru_valid(low):
+            return None
+        mapped = raw_word.translate(RU_TO_EN)
+        mlow = mapped.lower()
+        if not EN_WORD_RE.match(mlow):
+            return None
+        if mlow in TECH_SAFE or mlow in COMMON_EN:
+            return {'oldWord': raw_word, 'newWord': mapped, 'targetLang': 'en', 'conf': 98}
+        return None
+
     def check_ru_to_en(self, raw_word: str, in_ru_sentence: bool = False) -> dict | None:
         """Detect English word typed on Russian layout (e.g. 'руддщ' -> 'hello').
         Never hijacks Russian typos like 'туту -> nene'."""
