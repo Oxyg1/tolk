@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Tolk symbol</title>
+  <g id="symbol">
+    <rect x="24" y="24" width="208" height="56" rx="16" fill="#141210"/>
+    <rect x="100" y="100" width="56" height="132" rx="16" fill="#141210"/>
+    <circle cx="206" cy="206" r="26" fill="#F4562F"/>
+  </g>
+</svg>

@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+build_pyi/
+release/
+publish/
+gpu_venv/
+train/data/
+native/rust_core/target/
+debug.log
+config.json
+personal_memory.json
+user_words.txt
+open_ui.flag

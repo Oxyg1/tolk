@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 772 256" width="772" height="256" role="img" aria-labelledby="title">
+  <title id="title">Tolk horizontal logo on dark</title>
+  <g id="symbol">
+    <rect x="25" y="25" width="206" height="54" rx="15" fill="#F0EAE1"/>
+    <rect x="101" y="101" width="54" height="130" rx="15" fill="#F0EAE1"/>
+    <circle cx="206" cy="206" r="26" fill="#F4562F"/>
+  </g>
+  <g id="wordmark" fill="#F0EAE1">
+    <path d="M 304 64 H 400 V 88 H 365 V 192 H 339 V 88 H 304 Z"/>
+    <path fill-rule="evenodd" d="M 402 118 A 56 56 0 0 1 514 118 V 138 A 56 56 0 0 1 402 138 Z M 428 116 V 140 A 30 30 0 0 0 488 140 V 116 A 30 30 0 0 0 428 116 Z"/>
+    <path d="M 534 64 H 560 V 168 H 610 V 192 H 534 Z"/>
+    <path d="M 628 64 H 654 V 106 L 696 64 H 726 L 672 118 L 746 192 H 716 L 654 130 V 192 H 628 Z"/>
+  </g>
+</svg>

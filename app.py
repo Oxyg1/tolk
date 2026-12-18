@@ -1,0 +1,598 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+from PIL import Image, ImageDraw
+import pystray
+
+from app_guard import AppGuard, DEFAULT_IGNORED_APPS
+from hud import FloatingHUD
+from layout_switcher import LayoutSwitcher, switch_window_layout
+from personal_memory import PersonalMemory
+from rgb_engine import OpenRGBController
+from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, is_ru_char
+from settings_ui import SettingsWindow
+from win_input import (
+    KeyboardHook,
+    MOD_VKS,
+    NAV_VKS,
+    VK_BACK,
+    VK_CONTROL,
+    VK_HOME,
+    VK_LWIN,
+    VK_MENU,
+    VK_RETURN,
+    VK_RWIN,
+    VK_SHIFT,
+    VK_SPACE,
+    VK_TAB,
+    get_clipboard_text,
+    get_foreground_hwnd,
+    is_down,
+    send_backspaces,
+    send_chord,
+    send_text,
+    set_clipboard_text,
+    vk_to_char,
+)
+
+APP_NAME = 'Tolk'
+FROZEN = getattr(sys, 'frozen', False)
+BASE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) if FROZEN else Path(__file__).resolve().parent
+DATA_DIR = (Path(os.environ.get('APPDATA', str(BASE_DIR))) / 'Tolk') if FROZEN else BASE_DIR
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+CONFIG_PATH = DATA_DIR / 'config.json'
+LOG_PATH = DATA_DIR / 'debug.log'
+FLAG_PATH = DATA_DIR / 'open_ui.flag'
+ICON_PATH = BASE_DIR / 'tolk.ico'
+SPACE_URL = 'https://huggingface.co/spaces/Pulse114/tolk'
+STARTUP_LNK = Path(os.environ.get('APPDATA', '')) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs' / 'Startup' / 'Tolk.lnk'
+
+
+def log(msg: str) -> None:
+    try:
+        with LOG_PATH.open('a', encoding='utf-8') as f:
+            f.write(f'{time.strftime("%H:%M:%S")} {msg}\n')
+    except Exception:
+        pass
+
+DEFAULT_CONFIG = {
+    'enabled': True,
+    'autocomplete': True,
+    'multi_word': True,
+    'autofix': True,
+    'eyo_fikator': True,
+    'grammar_fix': True,
+    'layout_switch': True,
+    'guard': True,
+    'tone_guard': True,
+    'app_guard': True,
+    'personal_memory': True,
+    'rgb_enabled': True,
+    'hud': True,
+    'en_enabled': True,
+    'ru_enabled': True,
+    'pause_ms': 320,
+    'guard_hold_sec': 3.0,
+    'hud_position': 'caret',
+    'hud_ttl_ms': 4500,
+    'hud_alpha': 0.95,
+    'ignored_apps': sorted(DEFAULT_IGNORED_APPS),
+}
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.exists():
+        try:
+            cfg.update(json.loads(CONFIG_PATH.read_text(encoding='utf-8')))
+        except Exception:
+            pass
+    return cfg
+
+
+def save_config(cfg: dict) -> None:
+    try:
+        CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
+    except Exception:
+        pass
+
+
+def make_tray_icon(active: bool = True) -> Image.Image:
+    """Draw the crisp Tolk Signal (T.) hardware mark for the Windows tray."""
+    img = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([2, 2, 62, 62], radius=14, fill=(20, 15, 12, 255), outline=(56, 44, 38, 255), width=2)
+    ink = (240, 234, 225, 255) if active else (130, 120, 112, 255)
+    sig = (244, 86, 47, 255) if active else (130, 120, 112, 255)
+    d.rounded_rectangle([12, 12, 52, 23], radius=4, fill=ink)
+    d.rounded_rectangle([27, 27, 38, 52], radius=4, fill=ink)
+    d.ellipse([41, 40, 53, 52], fill=sig)
+    return img
+
+
+class MakesSenseApp:
+    def __init__(self, start_minimized: bool = False):
+        self.app_name = APP_NAME
+        self.base_dir = BASE_DIR
+        self.data_dir = DATA_DIR
+        self.icon_path = ICON_PATH
+        self.space_url = SPACE_URL
+        self.start_minimized = start_minimized
+        self.cfg = load_config()
+        self.stats = {'completed': 0, 'fixed': 0, 'switched': 0, 'guarded': 0}
+        self.recent_events: list[str] = []
+        self.memory = PersonalMemory(DATA_DIR / 'personal_memory.json')
+        self.app_guard = AppGuard()
+        self._ignored_set = {a.lower() for a in self.cfg.get('ignored_apps', DEFAULT_IGNORED_APPS)}
+        self.ru = NativeRussianEngine(BASE_DIR / 'engine', user_path=DATA_DIR / 'user_words.txt')
+        self.en = NativeEnglishEngine(self.ru)
+        self.ru.hold_sec = float(self.cfg.get('guard_hold_sec', 3.0))
+        self.en.hold_sec = self.ru.hold_sec
+        self.ru.tone_guard_enabled = bool(self.cfg.get('tone_guard', True))
+        self.ru.memory = self.memory if self.cfg.get('personal_memory', True) else None
+        self.ru.set_options(
+            eyo=self.cfg.get('eyo_fikator', True),
+            grammar=self.cfg.get('grammar_fix', True),
+            multi_word=self.cfg.get('multi_word', True),
+        )
+        self.layout = LayoutSwitcher(self.ru, BASE_DIR / 'engine' / 'en_50k.txt')
+        self.rgb = OpenRGBController()
+        self.rgb.enabled = bool(self.cfg.get('rgb_enabled', True))
+        self.settings_ui = SettingsWindow(self)
+        self.hud = FloatingHUD(on_open_settings=self.settings_ui.open, flag_path=FLAG_PATH)
+        self.hud.apply_style(self.cfg['hud'], self.cfg.get('hud_position', 'caret'), self.cfg.get('hud_alpha', 0.95))
+        self.hook = KeyboardHook(self._on_keydown)
+        self._tray = None
+        self._running = True
+        self._last_hwnd = 0
+        self._last_type_ts = 0.0
+        self._pause_checked = True
+        self._offering = False
+        self._holding = False
+        self._lang = 'en'
+        self._raw_token = ''
+        self._last_fix = None
+
+    def _record(self, msg: str) -> None:
+        log(msg)
+        self.recent_events.append(f'{time.strftime("%H:%M:%S")}  {msg}')
+        if len(self.recent_events) > 50:
+            self.recent_events = self.recent_events[-50:]
+
+    def update_setting(self, key: str, val) -> None:
+        self.cfg[key] = val
+        save_config(self.cfg)
+        if key == 'guard_hold_sec':
+            self.ru.hold_sec = float(val)
+            self.en.hold_sec = float(val)
+        elif key == 'rgb_enabled':
+            self.rgb.enabled = bool(val)
+        elif key == 'tone_guard':
+            self.ru.tone_guard_enabled = bool(val)
+        elif key == 'personal_memory':
+            self.ru.memory = self.memory if val else None
+        elif key in ('eyo_fikator', 'grammar_fix', 'multi_word'):
+            if hasattr(self.ru, 'set_options'):
+                self.ru.set_options(
+                    eyo=self.cfg.get('eyo_fikator', True),
+                    grammar=self.cfg.get('grammar_fix', True),
+                    multi_word=self.cfg.get('multi_word', True),
+                )
+        elif key == 'ignored_apps':
+            self._ignored_set = {a.strip().lower() for a in val if a.strip()}
+        if key in ('hud', 'hud_position', 'hud_alpha'):
+            self.hud.apply_style(self.cfg['hud'], self.cfg.get('hud_position', 'caret'), self.cfg.get('hud_alpha', 0.95))
+        if key == 'enabled':
+            self._reset_context()
+            if self._tray:
+                self._tray.icon = make_tray_icon(self.cfg['enabled'])
+
+    def is_autostart_enabled(self) -> bool:
+        return STARTUP_LNK.exists()
+
+    def set_autostart(self, enabled: bool) -> None:
+        if not enabled:
+            try:
+                STARTUP_LNK.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return
+        if FROZEN:
+            target_path = sys.executable
+            args_str = '--minimized'
+            work_dir = str(Path(sys.executable).parent)
+        else:
+            target_path = shutil.which('pythonw.exe') or sys.executable.replace('python.exe', 'pythonw.exe')
+            args_str = f'"{BASE_DIR / "app.py"}" --minimized'
+            work_dir = str(BASE_DIR)
+        cmd = (
+            f"$w=New-Object -ComObject WScript.Shell;"
+            f"$s=$w.CreateShortcut('{STARTUP_LNK}');"
+            f"$s.TargetPath='{target_path}';"
+            f"$s.Arguments='{args_str}';"
+            f"$s.WorkingDirectory='{work_dir}';"
+            f"$s.IconLocation='{ICON_PATH},0';"
+            f"$s.Save()"
+        )
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        subprocess.Popen(['powershell', '-NoProfile', '-Command', cmd], creationflags=flags)
+
+    def preview_hud(self) -> None:
+        self.hud.show_event('suggest', 'tomorr[ow]', 'Пример HUD — Tab вставляет слово', ttl_ms=int(self.cfg.get('hud_ttl_ms', 4500)))
+
+    def reset_context_manual(self) -> None:
+        self._reset_context()
+        self._record('RESET_CONTEXT')
+
+    def _reset_context(self) -> None:
+        self._offering = False
+        self._holding = False
+        self._pause_checked = True
+        self._raw_token = ''
+        self.en.reset()
+        self.ru.reset()
+        self.hud.hide()
+
+    def _toggle(self, key: str, label: str) -> None:
+        self.cfg[key] = not self.cfg[key]
+        save_config(self.cfg)
+        if key == 'hud':
+            self.hud.set_enabled(self.cfg['hud'])
+        if key == 'enabled':
+            self._reset_context()
+            if self._tray:
+                self._tray.icon = make_tray_icon(self.cfg['enabled'])
+        state = 'ON' if self.cfg[key] else 'OFF'
+        self.hud.show_event('status', f'{label}: {state}', 'Ctrl+Alt+M to toggle', ttl_ms=1800)
+
+    def _on_keydown(self, vk: int, scan: int) -> bool:
+        ctrl = is_down(VK_CONTROL) or is_down(0xA2) or is_down(0xA3)
+        alt = is_down(VK_MENU) or is_down(0xA4) or is_down(0xA5)
+        win = is_down(VK_LWIN) or is_down(VK_RWIN)
+        shift = is_down(VK_SHIFT) or is_down(0xA0) or is_down(0xA1)
+
+        if ctrl and alt and vk == ord('M'):
+            threading.Thread(target=self._toggle, args=('enabled', 'Tolk'), daemon=True).start()
+            return True
+
+        if (ctrl and shift and not alt and vk == ord('L')) or vk == 0x13:  # Ctrl+Shift+L or Pause
+            threading.Thread(target=self._convert_selection_hotkey, daemon=True).start()
+            return True
+
+        if not self.cfg['enabled'] or vk in MOD_VKS:
+            return False
+
+        hwnd = get_foreground_hwnd()
+        if hwnd != self._last_hwnd:
+            self._last_hwnd = hwnd
+            self._reset_context()
+
+        if self.cfg.get('app_guard', True):
+            if self.app_guard.is_ignored_app(hwnd, self._ignored_set) or self.app_guard.is_password_field(hwnd):
+                return False
+
+        if ctrl or alt or win or vk in NAV_VKS:
+            self._reset_context()
+            return False
+
+        if vk == VK_TAB:
+            if not self.cfg['autocomplete'] or not self._offering:
+                self._reset_context()
+                return False
+            res = self.ru.on_tab() if self._lang == 'ru' else self.en.on_tab()
+            self._offering = res.get('offering', False)
+            if res.get('swallow') and res.get('accepted'):
+                suffix = res['accepted']
+                self.stats['completed'] += 1
+                self._record(f'TAB ({self._lang}): +{suffix!r}')
+                threading.Timer(0.008, lambda: send_text(suffix)).start()
+                self.hud.hide()
+                return True
+            return False
+
+        if vk == VK_RETURN:
+            if self._lang == 'ru':
+                res = self.ru.on_enter() if not shift else {'swallow': False, 'holding': False}
+                if shift:
+                    self.ru.reset()
+            else:
+                res = self.en.on_enter() if not shift else {'swallow': False, 'holding': False}
+                if shift:
+                    self.en.reset()
+            self._offering = False
+            self._holding = res.get('holding', False)
+            self._pause_checked = True
+            if self.cfg['guard'] and res.get('swallow'):
+                reason = res.get('holdReason') or 'secret'
+                self.stats['guarded'] += 1
+                self._record(f'GUARD ({self._lang}): {reason}')
+                hold_s = self.cfg.get('guard_hold_sec', 3.0)
+                self.rgb.pulse_guard(hold_s)
+                self.hud.show_event('hold', f'HELD ({reason})', f'Нажми Enter ещё раз за {hold_s:.1f} сек, чтобы отправить', ttl_ms=int(hold_s * 1000) + 200)
+                return True
+            self.hud.hide()
+            return False
+
+        if vk == VK_BACK:
+            if self._last_fix and (time.monotonic() - self._last_fix[0]) < 3.5:
+                _, old_w, new_w, lang, is_layout = self._last_fix
+                self._last_fix = None
+                if lang == 'ru' and not is_layout:
+                    self.ru.learn_word(old_w)
+                threading.Timer(0.008, self._revert_fix, args=(old_w, new_w, is_layout)).start()
+                return True
+            self._last_fix = None
+            self._raw_token = self._raw_token[:-1]
+            if self._lang == 'ru':
+                self.ru.on_backspace()
+            else:
+                self.en.on_backspace()
+            self._offering = False
+            self._holding = False
+            self._last_type_ts = time.monotonic()
+            self._pause_checked = False
+            self.hud.hide()
+            return False
+
+        ch = vk_to_char(vk, scan)
+        if not ch:
+            self._reset_context()
+            return False
+
+        is_ru = is_ru_char(ch)
+        is_ascii = 32 <= ord(ch) <= 126
+        if not is_ru and not is_ascii:
+            self._reset_context()
+            return False
+
+        # Check EN -> RU Neural Layout Switcher on Space BEFORE English processing
+        tok_space = ''
+        if ch == ' ' and self._raw_token:
+            tok_space = self._raw_token
+            self._raw_token = ''
+            if self.cfg.get('layout_switch', True) and all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
+                sw = self.layout.check_en_to_ru(tok_space)
+                if sw:
+                    old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
+                    self._lang = tlang
+                    self.ru.line = (self.ru.line + new_w + ' ')[-128:]
+                    threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
+                    return True
+        elif ch == ' ':
+            self._raw_token = ''
+        else:
+            self._raw_token = (self._raw_token + ch)[-32:]
+
+        if is_ru:
+            if not self.cfg.get('ru_enabled', True):
+                self._reset_context()
+                return False
+            if self._lang != 'ru':
+                self._lang = 'ru'
+                self.ru.reset()
+            res = self.ru.on_char(ch)
+        elif ch.isalpha():
+            if not self.cfg.get('en_enabled', True):
+                self._reset_context()
+                return False
+            if self._lang != 'en':
+                self._lang = 'en'
+                self.en.reset()
+            res = self.en.on_char(ch)
+        else:
+            if self._lang == 'ru':
+                if not self.cfg.get('ru_enabled', True):
+                    return False
+                res = self.ru.on_char(ch)
+            else:
+                if not self.cfg.get('en_enabled', True):
+                    return False
+                res = self.en.on_char(ch)
+
+        self._offering = res.get('offering', False)
+        self._holding = False
+        self._last_type_ts = time.monotonic()
+        self._pause_checked = (ch == ' ' and self._lang != 'ru')
+        if not self._offering:
+            self.hud.hide()
+
+        fix = res.get('fix')
+        if self.cfg['autofix'] and fix and ch == ' ':
+            old_w, new_w = fix['oldWord'], fix['newWord']
+            threading.Timer(0.004, self._apply_fix, args=(old_w, new_w, fix.get('conf', 99))).start()
+            return True
+
+        # Check RU -> EN Layout Switcher ONLY AFTER Russian typo fixer found NO Russian fix!
+        if ch == ' ' and tok_space and self.cfg.get('layout_switch', True) and self.cfg.get('en_enabled', True):
+            if any(is_ru_char(c) for c in tok_space):
+                in_ru_sent = len(self.ru.line.strip().split()) >= 2
+                sw = self.layout.check_ru_to_en(tok_space, in_ru_sentence=in_ru_sent)
+                if sw:
+                    old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
+                    self._lang = tlang
+                    self.en.reset()
+                    threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
+                    return True
+        return False
+
+
+    def _convert_selection_hotkey(self) -> None:
+        """Convert selected text (or current line before cursor) between EN and RU layouts."""
+        time.sleep(0.14)  # Let user release Ctrl/Shift
+        old_clip = get_clipboard_text()
+        marker = '__MS_SENTINEL_EMPTY__'
+        set_clipboard_text(marker)
+        send_chord([VK_CONTROL], ord('C'))
+        time.sleep(0.06)
+        txt = get_clipboard_text()
+        if not txt or txt == marker:
+            # Nothing selected -> select from cursor to start of line
+            send_chord([VK_SHIFT], VK_HOME)
+            time.sleep(0.04)
+            send_chord([VK_CONTROL], ord('C'))
+            time.sleep(0.06)
+            txt = get_clipboard_text()
+        if not txt or txt == marker:
+            set_clipboard_text(old_clip)
+            return
+        converted, tlang = self.layout.convert_selection(txt)
+        if not converted or converted == txt:
+            set_clipboard_text(old_clip)
+            return
+        set_clipboard_text(converted)
+        time.sleep(0.02)
+        send_chord([VK_CONTROL], ord('V'))
+        time.sleep(0.06)
+        switch_window_layout(tlang)
+        self._lang = tlang
+        self.stats['switched'] += 1
+        self._record(f'HOTKEY_LAYOUT ({tlang.upper()}): {len(converted)} chars')
+        self.hud.show_event('fix', f'Строка -> {tlang.upper()}', f'Раскладка → {tlang.upper()} | Ctrl+Shift+L', ttl_ms=2200)
+        time.sleep(0.15)
+        set_clipboard_text(old_clip)
+
+    def _apply_fix(self, old_word: str, new_word: str, conf: int) -> None:
+        if old_word and old_word[0].isupper() and new_word and new_word[0].islower():
+            new_word = new_word[0].upper() + new_word[1:]
+        self.stats['fixed'] += 1
+        self._record(f'FIX ({self._lang}): {old_word} -> {new_word} ({conf}%)')
+        self._last_fix = (time.monotonic(), old_word, new_word, self._lang, False)
+        self.rgb.pulse_fix()
+        send_backspaces(len(old_word))
+        send_text(new_word + ' ')
+        self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Уверенность: {conf}% | Backspace — отменить', ttl_ms=2600)
+
+    def _apply_layout_switch(self, old_word: str, new_word: str, target_lang: str) -> None:
+        self.stats['switched'] += 1
+        self._record(f'LAYOUT ({target_lang.upper()}): {old_word} -> {new_word}')
+        self._last_fix = (time.monotonic(), old_word, new_word, target_lang, True)
+        self.rgb.pulse_fix()
+        send_backspaces(len(old_word))
+        send_text(new_word + ' ')
+        switch_window_layout(target_lang)
+        self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Раскладка → {target_lang.upper()} | Backspace — отменить', ttl_ms=2600)
+
+    def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False) -> None:
+        self._record(f'REVERT: {new_word} -> {old_word}')
+        send_backspaces(len(new_word) + 1)
+        send_text(old_word + ' ')
+        sub = 'Возвращено' if is_layout else 'Слово добавлено в словарь'
+        self.hud.show_event('status', f'Отменено: {old_word}', sub, ttl_ms=2000)
+
+    def _pause_loop(self) -> None:
+        while self._running:
+            time.sleep(0.04)
+            if not self.cfg['enabled'] or not self.cfg['autocomplete'] or self._pause_checked:
+                continue
+            delay = max(0.15, self.cfg.get('pause_ms', 370) / 1000.0)
+            if time.monotonic() - self._last_type_ts >= delay:
+                self._pause_checked = True
+                if self._lang == 'ru':
+                    if not self.cfg.get('ru_enabled', True):
+                        continue
+                    res = self.ru.on_pause()
+                    ctx = res.get('ctx', '')
+                else:
+                    if not self.cfg.get('en_enabled', True):
+                        continue
+                    res = self.en.on_pause()
+                    ctx = res.get('ctx', '')
+                self._offering = res.get('offering', False)
+                sug = res.get('suggestion', '')
+                top_next = res.get('next') or []
+                self.rgb.set_next_predictions(top_next, lang=self._lang, offering_tab=bool(self._offering and sug))
+                if self._offering and sug:
+                    conf = res.get('conf')
+                    ms = res.get('ms')
+                    is_nw = res.get('next_word', False)
+                    label = f'→ [{sug}]' if is_nw else f'{ctx}[{sug}]'
+                    sub = f'Tab — вставить ({conf}%, {ms:.1f} мс)' if (conf and ms) else 'Tab — вставить'
+                    self._record(f'SUGGEST ({self._lang}): {label}' + (f' ({conf}%)' if conf else ''))
+                    self.hud.show_event('suggest', label, sub, ttl_ms=int(self.cfg.get('hud_ttl_ms', 4500)))
+
+    def _run_tray(self) -> None:
+        menu = pystray.Menu(
+            pystray.MenuItem('Настройки...', lambda icon, item: self.hud.open_settings(), default=True),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                'Включено (Ctrl+Alt+M)',
+                lambda icon, item: self._toggle('enabled', 'Tolk'),
+                checked=lambda item: self.cfg['enabled'],
+            ),
+            pystray.MenuItem(
+                'Автодополнение (Tab)',
+                lambda icon, item: self._toggle('autocomplete', 'Autocomplete'),
+                checked=lambda item: self.cfg['autocomplete'],
+            ),
+            pystray.MenuItem(
+                'Исправление опечаток (Space)',
+                lambda icon, item: self._toggle('autofix', 'Auto-fix'),
+                checked=lambda item: self.cfg['autofix'],
+            ),
+            pystray.MenuItem(
+                'Защита Enter (PIN / секреты)',
+                lambda icon, item: self._toggle('guard', 'Enter Guard'),
+                checked=lambda item: self.cfg['guard'],
+            ),
+            pystray.MenuItem(
+                'Всплывающий HUD',
+                lambda icon, item: self._toggle('hud', 'Floating HUD'),
+                checked=lambda item: self.cfg['hud'],
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem('Сбросить контекст', lambda icon, item: self.reset_context_manual()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem('Выход', lambda icon, item: self.shutdown()),
+        )
+        self._tray = pystray.Icon('tolk', make_tray_icon(self.cfg['enabled']), 'Tolk — локальная нейро-клавиатура (RU + EN)', menu)
+        self._tray.run()
+
+    def run(self) -> None:
+        LOG_PATH.write_text('', encoding='utf-8')
+        self._record('STARTING Tolk (100% local Rust RU+EN)')
+        self.hook.start()
+        threading.Thread(target=self._pause_loop, daemon=True, name='pause-poll').start()
+        threading.Thread(target=self._run_tray, daemon=True, name='tray').start()
+        if self.start_minimized:
+            self.hud.show_event('status', 'Tolk активен', 'Клик по иконке в трее — настройки | Ctrl+Alt+M — пауза', ttl_ms=3000)
+        else:
+            self.hud.open_settings()
+        self.hud.run_mainloop()
+
+    def shutdown(self) -> None:
+        self._running = False
+        self.rgb.stop()
+        self.memory.save()
+        self.hook.stop()
+        if self._tray:
+            self._tray.stop()
+        self.hud.stop()
+
+
+def main() -> None:
+    import ctypes
+    minimized = '--minimized' in sys.argv
+    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, 'TolkKeyboardWinMutex_v1')
+    if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        if not minimized:
+            try:
+                FLAG_PATH.write_text('open', encoding='utf-8')
+            except Exception:
+                pass
+        return
+    app = MakesSenseApp(start_minimized=minimized)
+    try:
+        app.run()
+    finally:
+        if mutex:
+            ctypes.windll.kernel32.CloseHandle(mutex)
+
+
+if __name__ == '__main__':
+    main()

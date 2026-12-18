@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Tolk app icon</title>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#140F0C"/>
+  <rect x="5" y="5" width="246" height="246" rx="51" fill="none" stroke="#332822" stroke-width="4"/>
+  <g id="symbol">
+    <rect x="46" y="48" width="164" height="44" rx="13" fill="#F0EAE1"/>
+    <rect x="106" y="110" width="44" height="98" rx="13" fill="#F0EAE1"/>
+    <circle cx="186" cy="184" r="24" fill="#F4562F"/>
+  </g>
+</svg>

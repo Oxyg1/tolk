@@ -1,0 +1,489 @@
+"""Zero-NumPy native Rust Russian Engine wrapper (ctypes -> makes_sense_native.dll).
+Uses ~28 MB native RAM instead of ~420 MB Python+NumPy and runs 10-20x faster."""
+import ctypes
+import re
+import time
+from pathlib import Path
+
+from ru_lexicon import is_living_ru_word
+
+SECRET_RE = re.compile(
+    r'(?:пин|pin|парол\w*|pass\w*|код|code|cvv|cvc|карт\w*|токен|token|ключ|key|секрет|secret)'
+    r'(?:\s+[а-яёa-z_-]{1,16}){0,3}\s*[:=\-]?\s*\S*\d{3,}'
+    r'|\b(?:\d[ -]?){13,19}\b'
+    r'|\b(?:sk-[a-zA-Z0-9]{16,}|ghp_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})\b',
+    re.IGNORECASE,
+)
+
+
+def is_ru_char(ch: str) -> bool:
+    o = ord(ch)
+    return (0x0410 <= o <= 0x044F) or o in (0x0401, 0x0451)
+
+
+def _norm(w: str) -> str:
+    return w.lower().replace('ё', 'е')
+
+
+class _ValidProxy:
+    def __init__(self, eng):
+        self._e = eng
+
+    def __contains__(self, word: str) -> bool:
+        return self._e.is_valid_word(word)
+
+
+class _FreqProxy:
+    def __init__(self, eng):
+        self._e = eng
+
+    def get(self, word: str, default: int = 0) -> int:
+        v = self._e.word_freq(word)
+        return v if v > 0 else default
+
+
+class _SubInfo:
+    def __init__(self, ready: bool, size_kb: float, scorer=None):
+        self.ready = ready
+        self.size_kb = size_kb
+        self._scorer = scorer
+
+    def score_candidates(self, _prefix: str, words: list[str]) -> dict[str, float]:
+        return {w: self._scorer(w) for w in words} if self._scorer else {}
+
+
+class NativeRussianEngine:
+    def __init__(self, engine_dir: Path, user_path: Path | None = None):
+        dll_path = engine_dir / 'tolk_core.dll'
+        if not dll_path.exists():
+            dll_path = engine_dir / 'makes_sense_native.dll'
+        self._dll = ctypes.CDLL(str(dll_path))
+        self._setup_ffi()
+        self._ptr = self._dll.ms_init(str(engine_dir).encode('utf-8'))
+        if not self._ptr:
+            raise RuntimeError(f'Failed to initialize {dll_path}')
+        self._buf = ctypes.create_string_buffer(256)
+        self.user_path = user_path
+        self.memory = None
+        self.tone_guard_enabled = True
+        self.eyo_enabled = False
+        self.grammar_enabled = True
+        self.multi_word_enabled = True
+        self.line = ''
+        self.suggestion = ''
+        self.offering = False
+        self.hold_until = 0.0
+        self.hold_line = ''
+        self.hold_sec = 3.0
+        self.last_top_next: list[tuple[str, int]] = []
+        self.last_infer_ms: float = 0.0
+        self.last_conf: int = 0
+        self._load_user()
+
+        flags = self._dll.ms_ready_flags(self._ptr)
+        core_kb = (engine_dir / 'ru_core_nat.bin').stat().st_size / 1024.0 if (engine_dir / 'ru_core_nat.bin').exists() else 0.0
+        phr_kb = (engine_dir / 'ru_phrase_nat.bin').stat().st_size / 1024.0 if (engine_dir / 'ru_phrase_nat.bin').exists() else 0.0
+        grd_kb = (engine_dir / 'ru_guard.bin').stat().st_size / 1024.0 if (engine_dir / 'ru_guard.bin').exists() else 0.0
+        self.lm = _SubInfo(bool(flags & 1), core_kb, scorer=self.score_word)
+        self.phrase_lm = _SubInfo(bool(flags & 2), phr_kb)
+        self.guard_lm = _SubInfo(bool(flags & 4), grd_kb)
+        en_kb = (engine_dir / 'en_core_nat.bin').stat().st_size / 1024.0 if (engine_dir / 'en_core_nat.bin').exists() else 0.0
+        self.en_lm = _SubInfo(bool(flags & 32), en_kb)
+        self.guard_threshold = float(self._dll.ms_guard_threshold(self._ptr))
+        self.valid = _ValidProxy(self)
+        self.freq = _FreqProxy(self)
+
+    def _setup_ffi(self) -> None:
+        d = self._dll
+        d.ms_init.argtypes = [ctypes.c_char_p]
+        d.ms_init.restype = ctypes.c_void_p
+        d.ms_free.argtypes = [ctypes.c_void_p]
+        d.ms_is_valid.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_is_valid.restype = ctypes.c_int
+        d.ms_freq.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_freq.restype = ctypes.c_uint32
+        d.ms_learn_word.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_unlearn_word.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_score_word.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_score_word.restype = ctypes.c_float
+        d.ms_guard_score.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_guard_score.restype = ctypes.c_float
+        d.ms_guard_threshold.argtypes = [ctypes.c_void_p]
+        d.ms_guard_threshold.restype = ctypes.c_float
+        d.ms_find_fix.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+        d.ms_find_fix.restype = ctypes.c_int
+        d.ms_complete.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+        d.ms_complete.restype = ctypes.c_int
+        d.ms_ready_flags.argtypes = [ctypes.c_void_p]
+        d.ms_ready_flags.restype = ctypes.c_int
+        d.ms_set_options.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        d.ms_en_is_valid.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d.ms_en_is_valid.restype = ctypes.c_int
+        d.ms_en_find_fix.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+        d.ms_en_find_fix.restype = ctypes.c_int
+        d.ms_en_complete.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+        d.ms_en_complete.restype = ctypes.c_int
+
+
+    def set_options(self, eyo: bool = False, grammar: bool = True, multi_word: bool = True) -> None:
+        self.eyo_enabled = bool(eyo)
+        self.grammar_enabled = bool(grammar)
+        self.multi_word_enabled = bool(multi_word)
+        if getattr(self, '_ptr', None):
+            self._dll.ms_set_options(self._ptr, int(self.eyo_enabled), int(self.grammar_enabled), int(self.multi_word_enabled))
+
+    def close(self) -> None:
+        if getattr(self, '_ptr', None):
+            self._dll.ms_free(self._ptr)
+            self._ptr = None
+
+    def __del__(self):
+        self.close()
+
+    def is_valid_word(self, w: str) -> bool:
+        return bool(self._dll.ms_is_valid(self._ptr, w.encode('utf-8')))
+
+    def word_freq(self, w: str) -> int:
+        return int(self._dll.ms_freq(self._ptr, w.encode('utf-8')))
+
+    def score_word(self, w: str) -> float:
+        return float(self._dll.ms_score_word(self._ptr, w.encode('utf-8')))
+
+    def _load_user(self) -> None:
+        if not self.user_path or not self.user_path.exists():
+            return
+        for line in self.user_path.read_text(encoding='utf-8').splitlines():
+            w = line.strip()
+            if w:
+                self._dll.ms_learn_word(self._ptr, w.encode('utf-8'))
+
+    def learn_word(self, word: str) -> None:
+        nw = _norm(word.strip())
+        if not nw:
+            return
+        self._dll.ms_learn_word(self._ptr, nw.encode('utf-8'))
+        if self.user_path:
+            existing = set(self.get_user_words())
+            if nw not in existing:
+                try:
+                    with self.user_path.open('a', encoding='utf-8') as f:
+                        f.write(nw + '\n')
+                except Exception:
+                    pass
+
+    def get_user_words(self) -> list[str]:
+        if not self.user_path or not self.user_path.exists():
+            return []
+        words, seen = [], set()
+        for line in self.user_path.read_text(encoding='utf-8').splitlines():
+            w = line.strip()
+            if w and w not in seen:
+                seen.add(w)
+                words.append(w)
+        return words
+
+    def remove_user_word(self, word: str) -> None:
+        nw = _norm(word.strip())
+        words = [w for w in self.get_user_words() if _norm(w) != nw]
+        if self.user_path:
+            try:
+                self.user_path.write_text('\n'.join(words) + ('\n' if words else ''), encoding='utf-8')
+            except Exception:
+                pass
+        self._dll.ms_unlearn_word(self._ptr, nw.encode('utf-8'))
+
+    def reset(self) -> None:
+        self.line = ''
+        self.suggestion = ''
+        self.offering = False
+        self.hold_until = 0.0
+        self.hold_line = ''
+
+    def _current_word(self) -> str:
+        i = len(self.line)
+        while i > 0 and is_ru_char(self.line[i - 1]):
+            i -= 1
+        return self.line[i:]
+
+    def _find_fix(self, word: str) -> dict | None:
+        nlow = _norm(word)
+        if self.memory and self.memory.is_known_personal(nlow):
+            return None
+        prefix_before = self.line[:-len(word)] if len(self.line) >= len(word) else ''
+        t0 = time.perf_counter()
+        n = self._dll.ms_find_fix(self._ptr, prefix_before.encode('utf-8'), word.encode('utf-8'), self._buf, 256)
+        self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
+        if n > 0:
+            raw = self._buf.value.decode('utf-8', errors='ignore')
+            if '|' in raw:
+                new_w, conf_s = raw.rsplit('|', 1)
+                return {'oldWord': word, 'newWord': new_w, 'conf': int(conf_s)}
+        return None
+
+    def _check_post_pair(self, w: str) -> dict | None:
+        prefix_before = self.line[:-len(w)].rstrip()
+        if not prefix_before:
+            return None
+        prev_raw = prefix_before.split()[-1]
+        prev_l = prev_raw.lower()
+        nw = _norm(w)
+
+        # 1. Retrospective 'все <singular neuter/predicate/3sg verb>' -> 'всё <word>' when ё-fikator is ON!
+        if self.eyo_enabled and prev_l == 'все':
+            vsyo_next = {
+                # Idioms & comparatives
+                'равно', 'таки', 'время', 'остальное', 'еще', 'зря',
+                'больше', 'меньше', 'лучше', 'хуже', 'чаще', 'дальше', 'ближе', 'выше', 'ниже',
+                'проще', 'сложнее', 'труднее', 'быстрее', 'медленнее', 'сильнее', 'круче', 'дороже', 'дешевле',
+                # Neuter short predicates (plural takes -ы/-и, NEVER -о)
+                'хорошо', 'нормально', 'отлично', 'круто', 'супер', 'норм', 'ок', 'окей', 'кайф', 'классно',
+                'заебись', 'охуенно', 'пиздато', 'верно', 'правильно', 'логично', 'честно', 'серьезно',
+                'понятно', 'ясно', 'видно', 'слышно', 'известно', 'решено', 'сделано', 'сказано', 'написано',
+                'готово', 'занято', 'закрыто', 'открыто', 'чисто', 'пусто', 'тихо', 'темно', 'светло',
+                'тепло', 'холодно', 'жарко', 'плохо', 'сложно', 'просто', 'легко', 'трудно', 'странно',
+                'печально', 'грустно', 'весело', 'смешно', 'страшно', 'больно', 'здорово', 'вкусно',
+                # Singular neuter past & 3rd-person singular verbs (plural 'все' MUST take -ли/-ют/-ят!)
+                'будет', 'было', 'стало', 'получилось', 'получается', 'работает', 'идет', 'прошло', 'проходит',
+                'зависит', 'начинается', 'заканчивается', 'меняется', 'случилось', 'произошло', 'вышло',
+                'сломалось', 'полетело', 'зависло', 'упало', 'пропало', 'сгорело', 'исчезло', 'осталось',
+                'болит', 'горит', 'висит', 'лежит', 'стоит', 'летит', 'растет', 'течет', 'хватает', 'работало',
+            }
+            if nw in vsyo_next:
+                rep = 'Всё' if prev_raw[0].isupper() else 'всё'
+                return {'oldWord': f'{prev_raw} {w}', 'newWord': f'{rep} {w}', 'conf': 98}
+
+        # 2. Retrospective 'одеть <одежда>' -> 'надеть <одежда>'
+        if not self.grammar_enabled:
+            return None
+        clothes = {
+            'куртку', 'шапку', 'пальто', 'кофту', 'штаны', 'кроссовки', 'очки', 'маску',
+            'футболку', 'джинсы', 'свитер', 'платье', 'рубашку', 'туфли', 'ботинки',
+            'перчатки', 'наушники', 'костюм', 'пиджак', 'носки', 'шорты', 'кепку',
+            'шубу', 'кеды', 'толстовку', 'худи', 'ремень', 'галстук', 'кольцо', 'часы', 'одежду',
+        }
+        odet_map = {
+            'одеть': 'надеть', 'одел': 'надел', 'одела': 'надела', 'одели': 'надели',
+            'одену': 'надену', 'оденешь': 'наденешь', 'оденет': 'наденет',
+            'оденем': 'наденем', 'одень': 'надень', 'оденьте': 'наденьте',
+        }
+        if nw not in clothes:
+            return None
+        rep = odet_map.get(_norm(prev_raw))
+        if not rep:
+            return None
+        if prev_raw[0].isupper():
+            rep = rep[0].upper() + rep[1:]
+        return {'oldWord': f'{prev_raw} {w}', 'newWord': f'{rep} {w}', 'conf': 99}
+
+    def on_char(self, ch: str) -> dict:
+        self.offering = False
+        self.suggestion = ''
+        self.hold_until = 0.0
+        fix = None
+        if ch == ' ':
+            w = self._current_word()
+            if w:
+                fix = self._find_fix(w)
+                if not fix:
+                    fix = self._check_post_pair(w)
+                final_w = fix['newWord'] if fix else w
+                if fix:
+                    old_len = len(fix['oldWord'])
+                    self.line = self.line[:-old_len] + final_w
+                if self.memory:
+                    parts = self.line.strip().split()
+                    prev_w = parts[-2] if len(parts) >= 2 else ''
+                    self.memory.observe(prev_w, parts[-1] if parts else final_w, fixed=bool(fix))
+            self.line = (self.line + ' ')[-128:]
+        else:
+            self.line = (self.line + ch)[-128:]
+        return {'fix': fix, 'offering': False, 'suggestion': ''}
+
+    def on_backspace(self) -> None:
+        self.line = self.line[:-1]
+        self.offering = False
+        self.suggestion = ''
+        self.hold_until = 0.0
+
+    def on_pause(self) -> dict:
+        w = self._current_word()
+        if not w and self.line.endswith(' ') and self.memory:
+            prev_parts = self.line.strip().split()
+            if prev_parts:
+                pm_w, pm_p = self.memory.predict_next(prev_parts[-1])
+                if pm_w and pm_p >= 0.45:
+                    self.suggestion = pm_w
+                    self.offering = True
+                    self.last_conf = int(round(pm_p * 100))
+                    return {'offering': True, 'suggestion': pm_w, 'ctx': '', 'conf': self.last_conf, 'ms': 0.1, 'next': self.last_top_next, 'next_word': True}
+
+        t0 = time.perf_counter()
+        n = self._dll.ms_complete(self._ptr, self.line.encode('utf-8'), w.encode('utf-8'), self._buf, 256)
+        self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
+        if n > 0:
+            raw = self._buf.value.decode('utf-8', errors='ignore')
+            parts = raw.split('|')
+            if len(parts) >= 4:
+                kind, sug, conf_s, top_s = parts[0], parts[1], parts[2], parts[3]
+                if top_s:
+                    top3 = []
+                    for item in top_s.split(','):
+                        if ':' in item:
+                            ch, pc = item.split(':', 1)
+                            top3.append((ch, int(pc)))
+                    if top3:
+                        self.last_top_next = top3
+                if sug:
+                    self.suggestion = sug
+                    self.offering = True
+                    self.last_conf = int(conf_s)
+                    return {
+                        'offering': True, 'suggestion': sug, 'ctx': '' if kind == 'N' else w,
+                        'conf': self.last_conf, 'ms': self.last_infer_ms, 'next': self.last_top_next,
+                        'next_word': (kind == 'N'),
+                    }
+        self.offering = False
+        self.suggestion = ''
+        return {'offering': False, 'suggestion': '', 'ctx': w, 'next': self.last_top_next}
+
+    def on_tab(self) -> dict:
+        if self.offering and self.suggestion:
+            accepted = self.suggestion
+            self.line = (self.line + accepted)[-128:]
+            self.offering = False
+            self.suggestion = ''
+            return {'swallow': True, 'accepted': accepted}
+        return {'swallow': False, 'accepted': ''}
+
+    def on_enter(self) -> dict:
+        self.offering = False
+        self.suggestion = ''
+        now = time.monotonic()
+        reason = None
+        if SECRET_RE.search(self.line):
+            reason = 'secret'
+        elif self.tone_guard_enabled and self.guard_lm.ready:
+            sc = float(self._dll.ms_guard_score(self._ptr, self.line.encode('utf-8')))
+            if sc >= self.guard_threshold:
+                reason = 'грубость'
+        if reason:
+            if self.hold_until > now and self.hold_line == self.line:
+                self.reset()
+                return {'swallow': False, 'holding': False, 'sendAnyway': True}
+            self.hold_until = now + self.hold_sec
+            self.hold_line = self.line
+            return {'swallow': True, 'holding': True, 'holdReason': reason}
+        self.reset()
+        return {'swallow': False, 'holding': False}
+
+
+class NativeEnglishEngine:
+    """100% original native Rust English engine (EnCore v1 SwiGLU+RoPE, zero Node.js)."""
+
+    def __init__(self, ru_parent: NativeRussianEngine):
+        self._ru = ru_parent
+        self._buf = ctypes.create_string_buffer(256)
+        self.line = ''
+        self.suggestion = ''
+        self.offering = False
+        self.hold_until = 0.0
+        self.hold_line = ''
+        self.hold_sec = 3.0
+        self.last_top_next: list[tuple[str, int]] = []
+        self.last_infer_ms: float = 0.0
+        self.last_conf: int = 0
+
+    def reset(self) -> None:
+        self.line = ''
+        self.suggestion = ''
+        self.offering = False
+        self.hold_until = 0.0
+        self.hold_line = ''
+
+    def _current_word(self) -> str:
+        i = len(self.line) - 1
+        while i >= 0 and self.line[i].isascii() and self.line[i].isalpha():
+            i -= 1
+        return self.line[i + 1:]
+
+    def on_char(self, ch: str) -> dict:
+        self.offering = False
+        self.suggestion = ''
+        self.hold_until = 0.0
+        fix = None
+        if ch == ' ':
+            w = self._current_word()
+            if w and len(w) >= 3:
+                prefix_before = self.line[:-len(w)] if len(self.line) >= len(w) else ''
+                t0 = time.perf_counter()
+                n = self._ru._dll.ms_en_find_fix(
+                    self._ru._ptr, prefix_before.encode('utf-8'), w.encode('utf-8'), self._buf, 256
+                )
+                self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
+                if n > 0:
+                    raw = self._buf.value.decode('utf-8', errors='ignore')
+                    if '|' in raw:
+                        new_w, conf_s = raw.rsplit('|', 1)
+                        fix = {'oldWord': w, 'newWord': new_w, 'conf': int(conf_s)}
+                        self.line = self.line[:-len(w)] + new_w
+            self.line = (self.line + ' ')[-128:]
+        else:
+            self.line = (self.line + ch)[-128:]
+        return {'fix': fix, 'offering': False, 'suggestion': ''}
+
+    def on_backspace(self) -> None:
+        self.line = self.line[:-1]
+        self.offering = False
+        self.suggestion = ''
+        self.hold_until = 0.0
+
+    def on_pause(self) -> dict:
+        w = self._current_word()
+        t0 = time.perf_counter()
+        n = self._ru._dll.ms_en_complete(
+            self._ru._ptr, self.line.encode('utf-8'), w.encode('utf-8'), self._buf, 256
+        )
+        self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
+        if n > 0:
+            raw = self._buf.value.decode('utf-8', errors='ignore')
+            parts = raw.split('|')
+            if len(parts) >= 4:
+                _kind, sug, conf_s, top_s = parts[0], parts[1], parts[2], parts[3]
+                if top_s:
+                    top3 = [(it.split(':', 1)[0], int(it.split(':', 1)[1])) for it in top_s.split(',') if ':' in it]
+                    if top3:
+                        self.last_top_next = top3
+                if sug:
+                    self.suggestion = sug
+                    self.offering = True
+                    self.last_conf = int(conf_s)
+                    return {
+                        'offering': True, 'suggestion': sug, 'ctx': w,
+                        'conf': self.last_conf, 'ms': self.last_infer_ms, 'next': self.last_top_next,
+                    }
+        self.offering = False
+        self.suggestion = ''
+        return {'offering': False, 'suggestion': '', 'ctx': w, 'next': self.last_top_next}
+
+    def on_tab(self) -> dict:
+        if self.offering and self.suggestion:
+            accepted = self.suggestion
+            self.line = (self.line + accepted)[-128:]
+            self.offering = False
+            self.suggestion = ''
+            return {'swallow': True, 'accepted': accepted}
+        return {'swallow': False, 'accepted': ''}
+
+    def on_enter(self) -> dict:
+        self.offering = False
+        self.suggestion = ''
+        now = time.monotonic()
+        if SECRET_RE.search(self.line):
+            if self.hold_until > now and self.hold_line == self.line:
+                self.reset()
+                return {'swallow': False, 'holding': False, 'sendAnyway': True}
+            self.hold_until = now + self.hold_sec
+            self.hold_line = self.line
+            return {'swallow': True, 'holding': True, 'holdReason': 'secret'}
+        self.reset()
+        return {'swallow': False, 'holding': False}

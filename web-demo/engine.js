@@ -1,0 +1,220 @@
+// Zero-dependency WebAssembly bridge for Tolk (RU + EN SwiGLU+RoPE Transformers)
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+const EN_CHARS = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>";
+const RU_CHARS = "ёйцукенгшщзхъфывапролджэячсмитьбюЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ";
+const EN2RU = Object.fromEntries([...EN_CHARS].map((c, i) => [c, RU_CHARS[i]]));
+const RU2EN = Object.fromEntries([...RU_CHARS].map((c, i) => [c, EN_CHARS[i]]));
+const EN2RU_LINE = { ...EN2RU, '/': '.', '?': ',', '&': '?', '^': ':', '$': ';' };
+const RU2EN_LINE = { ...RU2EN, '.': '/', ',': '?', '?': '&', ':': '^', ';': '$' };
+
+const SECRET_RE = /(?:пин|pin|парол\w*|pass\w*|код|code|cvv|cvc|карт\w*|токен|token|ключ|key|секрет|secret)(?:\s+[а-яёa-z_-]{1,16}){0,3}\s*[:=\-]?\s*\S*\d{3,}|\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-zA-Z0-9]{16,}|ghp_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})\b/i;
+
+const VSYO_NEXT = new Set([
+  'равно','таки','время','остальное','еще','зря','больше','меньше','лучше','хуже','чаще','дальше',
+  'хорошо','нормально','отлично','круто','супер','норм','ок','окей','кайф','классно','верно',
+  'правильно','логично','честно','понятно','ясно','видно','слышно','известно','решено','сделано',
+  'готово','плохо','сложно','просто','легко','трудно','странно','будет','было','стало','получилось',
+  'получается','работает','идет','прошло','проходит','зависит','начинается','меняется','случилось',
+  'сломалось','зависло','упало','пропало','осталось','болит','горит','стоит','лежит','хватает',
+]);
+const CLOTHES = new Set([
+  'куртку','шапку','пальто','кофту','штаны','кроссовки','очки','маску','футболку','джинсы',
+  'свитер','платье','рубашку','туфли','ботинки','перчатки','наушники','костюм','пиджак','носки',
+  'шорты','кепку','шубу','кеды','толстовку','худи','ремень','галстук','кольцо','часы','одежду',
+]);
+const ODET_MAP = {
+  'одеть':'надеть','одел':'надел','одела':'надела','одели':'надели','одену':'надену',
+  'оденешь':'наденешь','оденет':'наденет','оденем':'наденем','одень':'надень','оденьте':'наденьте',
+};
+
+export const isRuChar = (ch) => /[а-яА-ЯёЁ]/.test(ch);
+const normRu = (s) => s.toLowerCase().replace(/ё/g, 'е');
+
+export class TolkWasmEngine {
+  constructor() {
+    this.w = null;
+    this.mem = null;
+    this.ready = false;
+    this.phraseReady = false;
+    this.opts = { eyo: true, grammar: true, multiWord: true, autofix: true, layout: true, guard: true };
+  }
+
+  _writeBytes(bytes) {
+    const ptr = this.w.wasm_alloc(bytes.length);
+    new Uint8Array(this.mem.buffer, ptr, bytes.length).set(bytes);
+    return ptr;
+  }
+
+  _withStr(str, fn) {
+    const b = enc.encode(str);
+    const ptr = b.length ? this._writeBytes(b) : 0;
+    try { return fn(ptr, b.length); }
+    finally { if (ptr) this.w.wasm_free(ptr, b.length); }
+  }
+
+  _readRes(len) {
+    if (!len) return '';
+    const ptr = this.w.wasm_res_ptr();
+    return dec.decode(new Uint8Array(this.mem.buffer, ptr, len));
+  }
+
+  async loadBlob(kind, url, onStep) {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    const ptr = this._writeBytes(bytes);
+    try { this.w.wasm_load_blob(kind, ptr, bytes.length); }
+    finally { this.w.wasm_free(ptr, bytes.length); }
+    if (onStep) onStep(bytes.length);
+  }
+
+  async init(onProgress) {
+    onProgress?.(5, 'Компиляция Rust WebAssembly (325 КБ)...');
+    const resp = await fetch('./assets/tolk.wasm');
+    const wasmBytes = await resp.arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+    this.w = instance.exports;
+    this.mem = this.w.memory;
+    this.w.wasm_init();
+
+    const fastFiles = [
+      [3, './assets/ru_dict_nat.bin', 'Русский словарь (50K)...', 25],
+      [1, './assets/ru_core_nat.bin', 'Нейросеть RuCore v2 (1.1 МБ)...', 52],
+      [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 64],
+      [6, './assets/ru_guard.bin', 'RuGuard INT8 (4 КБ)...', 70],
+      [8, './assets/en_dict_nat.bin', 'Английский словарь (45K)...', 82],
+      [7, './assets/en_core_nat.bin', 'Нейросеть EnCore v1 (545 КБ)...', 96],
+    ];
+    for (const [kind, url, label, pct] of fastFiles) {
+      onProgress?.(pct, label);
+      await this.loadBlob(kind, url);
+    }
+    this.syncOptions();
+    this.ready = true;
+    onProgress?.(100, 'Готово! Подгружаю RuPhrase v2 (24K слов) в фоне...');
+
+    // Background non-blocking upgrade to 2-3 word phrase completions
+    this.loadBlob(2, './assets/ru_phrase_nat.bin').then(() => {
+      this.phraseReady = true;
+      onProgress?.(100, 'Все 4 нейросети активны (RuCore v2 + RuPhrase v2 + RuGuard + EnCore v1)');
+    }).catch(() => {});
+  }
+
+  syncOptions() {
+    if (!this.w) return;
+    this.w.wasm_set_options(this.opts.eyo ? 1 : 0, this.opts.grammar ? 1 : 0, this.opts.multiWord ? 1 : 0);
+  }
+
+  ruIsValid(word) {
+    return this._withStr(word, (p, n) => this.w.wasm_ru_is_valid(p, n) === 1);
+  }
+
+  ruFreq(word) {
+    return this._withStr(word, (p, n) => this.w.wasm_ru_freq(p, n));
+  }
+
+  enIsValid(word) {
+    return this._withStr(word, (p, n) => this.w.wasm_en_is_valid(p, n) === 1);
+  }
+
+  ruFindFix(prefixBefore, word) {
+    const t0 = performance.now();
+    const raw = this._withStr(prefixBefore, (pp, pn) =>
+      this._withStr(word, (wp, wn) => this._readRes(this.w.wasm_ru_find_fix(pp, pn, wp, wn)))
+    );
+    const ms = performance.now() - t0;
+    if (raw && raw.includes('|')) {
+      const idx = raw.lastIndexOf('|');
+      return { oldWord: word, newWord: raw.slice(0, idx), conf: Number(raw.slice(idx + 1)), ms };
+    }
+    return null;
+  }
+
+  enFindFix(prefixBefore, word) {
+    const t0 = performance.now();
+    const raw = this._withStr(prefixBefore, (pp, pn) =>
+      this._withStr(word, (wp, wn) => this._readRes(this.w.wasm_en_find_fix(pp, pn, wp, wn)))
+    );
+    const ms = performance.now() - t0;
+    if (raw && raw.includes('|')) {
+      const idx = raw.lastIndexOf('|');
+      return { oldWord: word, newWord: raw.slice(0, idx), conf: Number(raw.slice(idx + 1)), ms };
+    }
+    return null;
+  }
+
+  checkPostPair(lineBeforeWord, word) {
+    const parts = lineBeforeWord.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return null;
+    const prevRaw = parts[parts.length - 1];
+    const prevL = prevRaw.toLowerCase();
+    const nw = normRu(word);
+    if (this.opts.eyo && prevL === 'все' && VSYO_NEXT.has(nw)) {
+      const rep = prevRaw[0] === prevRaw[0].toUpperCase() ? 'Всё' : 'всё';
+      return { oldWord: `${prevRaw} ${word}`, newWord: `${rep} ${word}`, conf: 98, ms: 0.05 };
+    }
+    if (this.opts.grammar && CLOTHES.has(nw)) {
+      const repBase = ODET_MAP[normRu(prevRaw)];
+      if (repBase) {
+        const rep = prevRaw[0] === prevRaw[0].toUpperCase() ? repBase[0].toUpperCase() + repBase.slice(1) : repBase;
+        return { oldWord: `${prevRaw} ${word}`, newWord: `${rep} ${word}`, conf: 99, ms: 0.05 };
+      }
+    }
+    return null;
+  }
+
+  checkLayoutEnToRu(rawWord) {
+    if (!this.opts.layout || rawWord.length < 3 || rawWord.length > 24) return null;
+    if (/[0-9/\\:@_#$%^&*+=<>|]/.test(rawWord)) return null;
+    const low = rawWord.toLowerCase();
+    if (this.enIsValid(low)) return null;
+    const mapped = [...rawWord].map((c) => EN2RU[c] ?? c).join('');
+    const mlow = normRu(mapped);
+    if (/^[а-я]+$/.test(mlow) && this.ruIsValid(mlow)) {
+      const fr = this.ruFreq(mlow);
+      if (mlow.length === 3 && !/[\[\];',.`]/.test(rawWord) && fr < 800) return null;
+      return { oldWord: rawWord, newWord: mapped, targetLang: 'ru', conf: 98 };
+    }
+    return null;
+  }
+
+  convertSelection(text) {
+    if (!text) return { text: '', lang: 'ru' };
+    const lat = (text.match(/[a-zA-Z]/g) || []).length;
+    const cyr = (text.match(/[а-яА-ЯёЁ]/g) || []).length;
+    const target = lat >= cyr ? 'ru' : 'en';
+    const tbl = target === 'ru' ? EN2RU_LINE : RU2EN_LINE;
+    const out = text.split(/(\s+)/).map((p) => {
+      if (!p || /^\s+$/.test(p) || /^(https?:\/\/|www\.|@|#)/.test(p) || (p.includes('@') && p.includes('.'))) return p;
+      return [...p].map((c) => tbl[c] ?? c).join('');
+    }).join('');
+    return { text: out, lang: target };
+  }
+
+  complete(line, word, lang) {
+    const t0 = performance.now();
+    const fn = lang === 'ru' ? this.w.wasm_ru_complete : this.w.wasm_en_complete;
+    const raw = this._withStr(line, (lp, ln) =>
+      this._withStr(word, (wp, wn) => this._readRes(fn(lp, ln, wp, wn)))
+    );
+    const ms = performance.now() - t0;
+    if (!raw) return { offering: false, suggestion: '', conf: 0, next: [], ms, nextWord: false };
+    const [kind, sug = '', confS = '0', topS = ''] = raw.split('|');
+    const next = topS ? topS.split(',').filter((x) => x.includes(':')).map((x) => {
+      const [ch, pc] = x.split(':');
+      return [ch, Number(pc)];
+    }) : [];
+    return { offering: Boolean(sug), suggestion: sug, conf: Number(confS), next, ms, nextWord: kind === 'N' };
+  }
+
+  checkGuard(line) {
+    if (!this.opts.guard) return null;
+    if (SECRET_RE.test(line)) return { reason: 'секрет / PIN', score: 1.0 };
+    const sc = this._withStr(line, (p, n) => this.w.wasm_ru_guard(p, n));
+    const thr = this.w.wasm_ru_guard_thr();
+    if (sc >= thr) return { reason: 'грубость', score: sc };
+    return null;
+  }
+}

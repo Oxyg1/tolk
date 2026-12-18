@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tolk (WASM) | Локальная русско-английская нейро-клавиатура</title>
+  <meta name="description" content="100% локальные нейросети RU + EN прямо в браузере (325 КБ Rust WebAssembly): автофикс опечаток, нейро-раскладка ghbdtn, фразы по Tab, ё-фикатор, Enter Guard." />
+  <meta property="og:title" content="Tolk | Локальная русско-английская нейро-клавиатура" />
+  <meta property="og:description" content="0.3 мс Rust SIMD, 325 КБ WebAssembly, 0 байт в облако. Попробуй прямо в браузере." />
+  <meta property="og:image" content="./og-banner.png" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="38" height="38" aria-hidden="true">
+          <rect x="20" y="20" width="216" height="60" rx="16" fill="#F0EAE1"/>
+          <rect x="98" y="100" width="60" height="136" rx="16" fill="#F0EAE1"/>
+          <circle cx="206" cy="206" r="28" fill="#F4562F"/>
+        </svg>
+        <div>
+          <h1>TOLK <span class="tag">WASM</span></h1>
+          <p class="subtitle">100% локальные нейросети RU + EN прямо в браузере (Rust WebAssembly, 0 байт на сервер)</p>
+        </div>
+      </div>
+      <div class="status-cluster">
+        <div id="load-pill" class="pill pill-loading" role="status">Загрузка WASM...</div>
+        <div id="perf-pill" class="pill pill-mono">0.0 мс</div>
+      </div>
+    </header>
+
+    <main class="workbench">
+      <section class="arena" aria-label="Поле ввода и живые подсказки">
+        <div class="arena-head">
+          <label for="editor" class="arena-label">Печатай по-русски или по-английски (Space: фикс, Tab: дополнение, Enter: Guard, Ctrl+Shift+L: раскладка)</label>
+          <div class="lang-badge" id="lang-badge">RU</div>
+        </div>
+
+        <div class="editor-wrap">
+          <textarea id="editor" rows="4" spellcheck="false" autocomplete="off"
+            placeholder="Попробуй: првиет кка длеа / ghbdtn rfr ltkf / надо одеть куртку / доброе (+пауза→Tab) / мой пин 4921 (+Enter)"></textarea>
+          <div id="hud-pill" class="hud-pill hidden" aria-live="polite">
+            <span id="hud-kind" class="hud-kind">TAB</span>
+            <span id="hud-main" class="hud-main"></span>
+            <span id="hud-sub" class="hud-sub"></span>
+          </div>
+        </div>
+
+        <div class="chips" aria-label="Быстрые примеры">
+          <button type="button" class="chip" data-demo="првиет ккак длеа ">Опечатки</button>
+          <button type="button" class="chip" data-demo="ghbdtn rfr ltkf ">Раскладка (ghbdtn)</button>
+          <button type="button" class="chip" data-demo="надо учится и все хорошо ">-тся + ё-фикатор</button>
+          <button type="button" class="chip" data-demo="я одену худи и куртку ">одеть → надеть</button>
+          <button type="button" class="chip" data-demo="доброе " data-pause="1">Фраза по Tab</button>
+          <button type="button" class="chip" data-demo="мой пин 4921" data-enter="1">Enter Guard</button>
+          <button type="button" class="chip" data-demo="see you tomor" data-pause="1">English AI</button>
+          <button type="button" class="chip chip-action" id="btn-convert">Ctrl+Shift+L (Строка)</button>
+          <button type="button" class="chip chip-muted" id="btn-clear">Очистить</button>
+        </div>
+
+        <div class="toggles" role="group" aria-label="Модули нейросети">
+          <label class="tgl"><input type="checkbox" id="opt-autofix" checked /><span>Автофикс</span></label>
+          <label class="tgl"><input type="checkbox" id="opt-eyo" checked /><span>ё-фикатор</span></label>
+          <label class="tgl"><input type="checkbox" id="opt-grammar" checked /><span>Грамматика</span></label>
+          <label class="tgl"><input type="checkbox" id="opt-layout" checked /><span>Нейро-раскладка</span></label>
+          <label class="tgl"><input type="checkbox" id="opt-guard" checked /><span>Enter Guard</span></label>
+          <span class="next-readout" id="next-readout">NEXT: ожидание ввода</span>
+        </div>
+      </section>
+
+      <section class="deck" aria-label="Живая RGB-клавиатура">
+        <div class="deck-head">
+          <span class="deck-title">Живая RGB-карта нейросети</span>
+          <span class="deck-legend">
+            <i class="dot dot-sig"></i>Топ-3 следующие клавиши
+            <i class="dot dot-ok"></i>Tab / Автофикс
+            <i class="dot dot-err"></i>Enter Guard
+          </span>
+        </div>
+        <div id="keyboard" class="keyboard" role="group" aria-label="Виртуальная 65% RGB-клавиатура"></div>
+      </section>
+
+      <section class="tape" aria-label="Телеметрия инференса">
+        <div class="tape-head">
+          <span>Лог движка (локальный WASM)</span>
+          <span class="specs">RuCore v2 (1.1 МБ) · RuPhrase v2 (10.7 МБ) · EnCore v1 (545 КБ) · RuGuard (4 КБ)</span>
+        </div>
+        <div id="log-list" class="log-list"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
