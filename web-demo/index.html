@@ -25,8 +25,8 @@
       </a>
 
       <div class="model-leds" aria-label="Статус локальных нейросетей">
-        <span class="led-chip" id="led-rucore"><i class="led"></i>RuCore v2</span>
-        <span class="led-chip" id="led-ruphrase"><i class="led"></i>RuPhrase 24K</span>
+        <span class="led-chip" id="led-rucore"><i class="led"></i>RuCore v3</span>
+        <span class="led-chip" id="led-ruphrase"><i class="led"></i>RuPhrase 42K</span>
         <span class="led-chip" id="led-encore"><i class="led"></i>EnCore v1</span>
         <span class="led-chip" id="led-guard"><i class="led"></i>RuGuard</span>
       </div>
@@ -46,7 +46,7 @@
     <section class="intro">
       <div class="intro-copy">
         <h1 data-i18n="hero_h1">Локальная русско-английская нейро-клавиатура прямо в браузере</h1>
-        <p data-i18n="hero_sub">Четыре собственные INT8-нейросети на чистом Rust WebAssembly (402 КБ). Печатай ниже и наблюдай в реальном времени, как модель оценивает вероятности букв, слов, опечаток и контекста - без единого байта на сервер.</p>
+        <p data-i18n="hero_sub">Четыре собственные INT8-нейросети на чистом Rust WebAssembly (416 КБ). Печатай ниже и наблюдай в реальном времени, как модель оценивает вероятности букв, слов, опечаток и контекста - без единого байта на сервер.</p>
       </div>
       <div class="intro-status">
         <div id="load-pill" class="pill" role="status">Загрузка WASM...</div>
@@ -125,14 +125,14 @@
         </div>
 
         <div class="xr-block">
-          <div class="xr-lbl"><span data-i18n="xr_tok">Токены RuPhrase v2 (vocab 24K)</span></div>
+          <div class="xr-lbl"><span data-i18n="xr_tok">Токены RuPhrase v3 (vocab 42K)</span></div>
           <div id="xr-tokens" class="token-strip"><span class="tok-empty">Начни печатать фразу...</span></div>
         </div>
 
         <div class="xr-block">
           <div class="xr-lbl">
             <span data-i18n="xr_chars">Следующая буква (Softmax)</span>
-            <span id="xr-char-model" class="mono dim">RuCore v2</span>
+            <span id="xr-char-model" class="mono dim">RuCore v3</span>
           </div>
           <div id="xr-char-bars" class="bar-list"></div>
         </div>
@@ -140,7 +140,7 @@
         <div class="xr-block">
           <div class="xr-lbl">
             <span data-i18n="xr_words">Следующее слово (KV-cache)</span>
-            <span class="mono dim">RuPhrase v2</span>
+            <span class="mono dim">RuPhrase v3</span>
           </div>
           <div id="xr-word-bars" class="bar-list"></div>
         </div>
@@ -224,8 +224,8 @@
               <tr><th data-i18n="th_mod">Модель</th><th data-i18n="th_arch">Архитектура</th><th data-i18n="th_sz">Вес</th><th>CPU</th></tr>
             </thead>
             <tbody>
-              <tr><td><b>RuCore v2</b></td><td>6L SwiGLU+RoPE · 1.14M</td><td class="mono sig">1.12 MB</td><td class="mono">0.3 ms</td></tr>
-              <tr><td><b>RuPhrase v2</b></td><td>6L SwiGLU+RoPE · 24K + ё</td><td class="mono sig">10.7 MB</td><td class="mono">1.2 ms</td></tr>
+              <tr><td><b>RuCore v3</b></td><td>8L SwiGLU+RoPE · 3.55M</td><td class="mono sig">3.54 MB</td><td class="mono">0.3 ms</td></tr>
+              <tr><td><b>RuPhrase v3</b></td><td>6L SwiGLU+RoPE · 42K + ё</td><td class="mono sig">15.8 MB</td><td class="mono">1.4 ms</td></tr>
               <tr><td><b>EnCore v1</b></td><td>5L SwiGLU+RoPE · 536K</td><td class="mono sig">545 KB</td><td class="mono">0.5 ms</td></tr>
               <tr><td><b>RuGuard</b></td><td>4096-dim n-gram INT8</td><td class="mono sig">4 KB</td><td class="mono">0.08 ms</td></tr>
             </tbody>
@@ -239,7 +239,7 @@
             <tbody>
               <tr><td data-i18n="cmp_1">100% оффлайн + MIT</td><td class="ok"><b data-i18n="v_yes">Да</b></td><td data-i18n="v_closed">Закрыт</td><td data-i18n="v_tel">Телеметрия</td></tr>
               <tr><td data-i18n="cmp_2">Ложные на сленге / IT</td><td class="ok"><b>0.00%</b></td><td data-i18n="v_code">Ломает код</td><td data-i18n="v_often">Частые</td></tr>
-              <tr><td data-i18n="cmp_3">Опечатки + -тся/-ться</td><td class="ok"><b>94.3% / 100%</b></td><td data-i18n="v_no">Нет</td><td data-i18n="v_dict">Словарь</td></tr>
+              <tr><td data-i18n="cmp_3">Опечатки + -тся/-ться</td><td class="ok"><b>96.1% / 100%</b></td><td data-i18n="v_no">Нет</td><td data-i18n="v_dict">Словарь</td></tr>
               <tr><td data-i18n="cmp_4">Фразы Tab + Enter Guard</td><td class="ok"><b data-i18n="v_rgb">Да + OpenRGB</b></td><td data-i18n="v_no">Нет</td><td data-i18n="v_no">Нет</td></tr>
             </tbody>
           </table>

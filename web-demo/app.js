@@ -193,7 +193,7 @@ function renderXRay(lineOverride = null, langOverride = null) {
   lastInspect = info;
   perfPill.textContent = `${info.ms.toFixed(1)} ${uiLang === 'en' ? 'ms' : 'мс'}`;
   $('xr-entropy').textContent = `H = ${info.entropy.toFixed(2)} ${uiLang === 'en' ? 'bits' : 'бит'}`;
-  $('xr-char-model').textContent = lang === 'ru' ? 'RuCore v2' : 'EnCore v1';
+  $('xr-char-model').textContent = lang === 'ru' ? 'RuCore v3' : 'EnCore v1';
 
   const tokBox = $('xr-tokens');
   tokBox.innerHTML = '';
@@ -210,7 +210,7 @@ function renderXRay(lineOverride = null, langOverride = null) {
   if (lang === 'en') {
     wordBox.innerHTML = `<span class="tok-empty">${uiLang === 'en' ? 'English mode: EnCore v1 char transformer' : 'EN-режим: посимвольный EnCore v1'}</span>`;
   } else if (!eng.phraseReady) {
-    wordBox.innerHTML = `<span class="tok-empty">${uiLang === 'en' ? 'Loading RuPhrase v2 (10.7 MB)...' : 'Загрузка RuPhrase v2 (10.7 МБ)...'}</span>`;
+    wordBox.innerHTML = `<span class="tok-empty">${uiLang === 'en' ? 'Loading RuPhrase v3 (15.8 MB)...' : 'Загрузка RuPhrase v3 (15.8 МБ)...'}</span>`;
   } else {
     renderBars(wordBox, info.words || [], true);
   }

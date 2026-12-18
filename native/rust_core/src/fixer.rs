@@ -298,7 +298,7 @@ impl RuEngine {
                 self.freq.insert(wh, cnt);
                 chars.clear();
                 chars.extend(w.chars());
-                if idx < 45000 {
+                if idx < 65000 {
                     self.dict_words.insert(wh);
                     tmp.clear();
                     for &c in &chars[..chars.len().saturating_sub(1)] {
@@ -306,12 +306,16 @@ impl RuEngine {
                         self.valid_prefixes.insert(fnv64(&tmp));
                     }
                 }
-                if idx < 40000 && chars.len() >= 3 {
+                #[cfg(not(target_arch = "wasm32"))]
+                let del1_cap = 110000usize;
+                #[cfg(target_arch = "wasm32")]
+                let del1_cap = 55000usize;
+                if idx < del1_cap && chars.len() >= 3 {
                     for i in 0..chars.len() {
                         tmp.clear();
                         for (k, &c) in chars.iter().enumerate() { if k != i { tmp.push(c); } }
                         let e = self.del1.entry(fnv64(&tmp)).or_default();
-                        if e.len() < 8 { e.push(wid); }
+                        if e.len() < 10 { e.push(wid); }
                     }
                 }
                 if chars.len() >= 4 {
@@ -731,7 +735,7 @@ impl RuEngine {
         if dedup != low && dedup_chars.len() >= 3 && self.is_valid(&dedup) {
             let fr = self.freq_of(&dedup);
             add(&mut cands, dedup.clone(), (fr as f32) * 5.0, fr, 2.6);
-            exact_dedup = true;
+            if self.raw_freq(&dedup) >= 20 { exact_dedup = true; }
         }
 
         // 2. Direct 1-edit exact adjacent transpositions against ALL 1.46M valid words
@@ -788,7 +792,7 @@ impl RuEngine {
                 for &c in &chars[i..] { ins.push(c); }
                 if self.is_valid(&ins) {
                     let fr = self.freq_of(&ins);
-                    add(&mut cands, ins.clone(), (fr as f32) * 2.6, fr, if n >= 5 { 1.45 } else { 1.25 });
+                    add(&mut cands, ins.clone(), (fr as f32) * 2.6, fr, if n >= 5 { 1.60 } else { 1.30 });
                 }
             }
         }
@@ -831,7 +835,6 @@ impl RuEngine {
                 }
             }
         }
-        let best_eb = cands.values().map(|v| v.2).fold(-9.0f32, f32::max);
         if n >= 5 && !exact_dedup {
             for i in 0..n {
                 let d1: String = chars[..i].iter().chain(&chars[i + 1..]).collect();
@@ -847,8 +850,9 @@ impl RuEngine {
                     }
                 }
             }
-            let best_d1_fr = cands.iter().filter(|(_, v)| v.2 >= 1.2).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
-            if best_eb < 1.2 || best_d1_fr < 40 {
+            let best_single_eb = cands.iter().filter(|(k, _)| !k.contains(' ')).map(|(_, v)| v.2).fold(-9.0f32, f32::max);
+            let best_d1_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 1.2).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
+            if best_single_eb < 1.4 || (best_single_eb < 2.35 && best_d1_fr < 10) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
                 self.collect_d2(&chars, &dedup, &dedup_chars, &mut cands);
             }
         }
@@ -928,6 +932,66 @@ impl RuEngine {
                 }
             }
         }
+        // Physical 2-edit probes: (1) adjacent swap + 1 missing char (via O(1) del1 lookup)
+        if chars.len() >= 5 {
+            let mut sw = String::with_capacity(chars.len() * 2);
+            for i in 0..chars.len() - 1 {
+                if chars[i] == chars[i + 1] { continue; }
+                sw.clear();
+                for &c in &chars[..i] { sw.push(c); }
+                sw.push(chars[i + 1]); sw.push(chars[i]);
+                for &c in &chars[i + 2..] { sw.push(c); }
+                if let Some(list) = self.del1.get(&fnv64(&sw)) {
+                    for &wid in list {
+                        let cand = &self.words[wid as usize];
+                        let cc: Vec<char> = cand.chars().collect();
+                        if dl2(chars, &cc) <= 2 {
+                            let fr = self.freq_of(cand);
+                            let min_sw = if chars.len() >= 7 { 3 } else { 25 };
+                            if fr >= min_sw { add(cand.clone(), (fr as f32) * 1.5, fr, 0.50); }
+                        }
+                    }
+                }
+            }
+            // (2) fat-finger / duplicate 1-char deletion + adjacent sub or swap
+            let is_adj = |a: char, b: char| self.adj.get(&a).map_or(false, |v| v.contains(&b));
+            let mut d1v: Vec<char> = Vec::with_capacity(chars.len());
+            let mut tmp = String::with_capacity(chars.len() * 2);
+            for i in 0..chars.len() {
+                let is_dup = (i > 0 && chars[i] == chars[i - 1]) || (i + 1 < chars.len() && chars[i] == chars[i + 1]);
+                let is_fat = (i > 0 && is_adj(chars[i], chars[i - 1])) || (i + 1 < chars.len() && is_adj(chars[i], chars[i + 1]));
+                if !is_dup && !is_fat { continue; }
+                d1v.clear();
+                d1v.extend_from_slice(&chars[..i]);
+                d1v.extend_from_slice(&chars[i + 1..]);
+                if d1v.len() < 4 { continue; }
+                for j in 0..d1v.len() {
+                    if let Some(adjs) = self.adj.get(&d1v[j]) {
+                        for &ach in adjs {
+                            tmp.clear();
+                            for &c in &d1v[..j] { tmp.push(c); }
+                            tmp.push(ach);
+                            for &c in &d1v[j + 1..] { tmp.push(c); }
+                            if self.is_valid(&tmp) {
+                                let fr = self.freq_of(&tmp);
+                                add(tmp.clone(), (fr as f32) * 1.5, fr, 0.48);
+                            }
+                        }
+                    }
+                }
+                for j in 0..d1v.len() - 1 {
+                    if d1v[j] == d1v[j + 1] { continue; }
+                    tmp.clear();
+                    for &c in &d1v[..j] { tmp.push(c); }
+                    tmp.push(d1v[j + 1]); tmp.push(d1v[j]);
+                    for &c in &d1v[j + 2..] { tmp.push(c); }
+                    if self.is_valid(&tmp) {
+                        let fr = self.freq_of(&tmp);
+                        add(tmp.clone(), (fr as f32) * 1.6, fr, 0.52);
+                    }
+                }
+            }
+        }
         if chars.contains(&'ь') {
             probes.push(chars.iter().map(|&c| if c == 'ь' { 'ъ' } else { c }).collect());
         }
@@ -943,7 +1007,8 @@ impl RuEngine {
                             let cc: Vec<char> = cand.chars().collect();
                             if dl2(chars, &cc) <= 2 {
                                 let fr = self.freq_of(cand);
-                                if fr >= 40 { add(cand.clone(), (fr as f32) * 1.0, fr, -1.1); }
+                                let min_d2 = if chars.len() >= 8 { 5 } else { 40 };
+                                if fr >= min_d2 { add(cand.clone(), (fr as f32) * 1.0, fr, if chars.len() >= 8 { 0.25 } else { -1.1 }); }
                             }
                         }
                     }
@@ -1067,22 +1132,48 @@ impl RuEngine {
         let cands = self.collect_candidates(&low);
         if cands.is_empty() { return None; }
 
-        let best_eb = cands.values().map(|v| v.2).fold(-9.0f32, f32::max);
-        let best_d1_real_fr = cands.iter().filter(|(_, v)| v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
-        let drop_d2 = best_eb >= 1.4 || (best_eb >= 0.90 && best_d1_real_fr >= 10);
+        let best_single_eb = cands.iter().filter(|(k, _)| !k.contains(' ')).map(|(_, v)| v.2).fold(-9.0f32, f32::max);
+        let best_d1_real_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
+        // Protect exact 1-edit transpositions (eb ~ 2.4) & strong 1-edit hits from 2-edit decoys,
+        // while allowing ultra-high-freq 2-edit rescues (e.g. вообще 25K vs вобле 3) and never letting merged spaces block single words!
+        let drop_d2_hard = (best_single_eb >= 2.35 && best_single_eb < 2.55)
+            || (best_single_eb >= 1.4 && best_d1_real_fr >= 10)
+            || (best_single_eb >= 2.55 && best_d1_real_fr >= 20);
         let mut pool: Vec<(String, f32, u32, f32)> = cands.into_iter()
-            .filter(|(_, v)| !(drop_d2 && v.2 < 0.35))
+            .filter(|(k, v)| {
+                if v.2 >= 0.70 { return true; }
+                if !drop_d2_hard {
+                    // If exact dedup matched a rare word (rfr < 20), only allow much rarer->common 2-edit rescues
+                    if best_single_eb >= 2.55 {
+                        let rfk = self.raw_freq(k);
+                        return rfk >= 200 || (best_d1_real_fr > 0 && rfk >= best_d1_real_fr * 4 && rfk >= 40);
+                    }
+                    return true;
+                }
+                false
+            })
             .map(|(k, (sc, fr, eb))| (k, sc, fr, eb))
             .collect();
         pool.sort_by(|a, b| {
-            let ka = a.3 * 3.0 + (a.2.max(1) as f32).ln();
-            let kb = b.3 * 3.0 + (b.2.max(1) as f32).ln();
+            let rfa = if a.0.contains(' ') { a.2 } else { self.raw_freq(&a.0) };
+            let rfb = if b.0.contains(' ') { b.2 } else { self.raw_freq(&b.0) };
+            let ka = a.3 * 3.0 + if rfa == 0 { -1.2 } else { (rfa as f32).ln() };
+            let kb = b.3 * 3.0 + if rfb == 0 { -1.2 } else { (rfb as f32).ln() };
             kb.partial_cmp(&ka).unwrap_or(std::cmp::Ordering::Equal)
         });
-        pool.truncate(6);
+        pool.truncate(10);
+
+        let d2_min_rfr = |eb: f32| -> u32 {
+            if eb >= 0.70 { return 0; }
+            if eb >= 0.35 {
+                if clen >= 9 { 0 } else if clen >= 7 { 2 } else if clen == 6 { 15 } else { 40 }
+            } else {
+                if clen >= 9 { 3 } else if clen >= 7 { 15 } else if clen == 6 { 60 } else { 150 }
+            }
+        };
 
         let solo_ok = |w: &str, rfr: u32, fr: u32, eb: f32| -> bool {
-            if eb < 0.35 { return clen >= 5 && rfr >= 150; }
+            if eb < 0.70 { return clen >= 5 && rfr >= d2_min_rfr(eb); }
             if clen == 4 && w.chars().count() <= 3 && eb < 2.2 { return rfr >= 1500; }
             let min_solo = if eb >= 0.9 && clen >= 5 { 5 } else { 25 };
             fr >= min_solo
@@ -1098,11 +1189,18 @@ impl RuEngine {
         let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &words);
         let mut scored: Vec<(String, f32, u32, f32)> = Vec::new();
         for (i, (w, _sc, fr, eb)) in pool.into_iter().enumerate() {
-            if clen == 4 && w.chars().count() <= 3 && eb < 2.2 && self.raw_freq(&w) < 1500 { continue; }
+            let rfr = self.raw_freq(&w);
+            if clen == 4 && w.chars().count() <= 3 && eb < 2.2 && rfr < 1500 { continue; }
+            if eb < 0.70 && rfr < d2_min_rfr(eb) { continue; }
             let min_fr = if eb >= 1.2 && clen >= 5 { 5 } else { 20 };
             if fr < min_fr { continue; }
-            let sw = if !ph_s.is_empty() && !w.contains(' ') { 0.20 * ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
-            let total = lm_s[i] + sw + eb + 0.10 * (fr.max(1) as f32).ln();
+            let sw = if !ph_s.is_empty() && !w.contains(' ') { 0.30 * ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
+            let freq_term = if rfr == 0 && !w.contains(' ') {
+                if eb >= 2.2 { -0.15 } else if eb >= 1.2 { -0.40 } else { -0.95 }
+            } else {
+                0.07 * (fr.max(1) as f32).ln()
+            };
+            let total = lm_s[i] + sw + eb + freq_term;
             scored.push((w, total, fr, eb));
         }
         if scored.is_empty() { return None; }
@@ -1118,7 +1216,7 @@ impl RuEngine {
         let ratio = exps[0] / exps[1].max(1e-9);
         let top_eb = scored[0].3;
         if top_eb < 0.35 {
-            if post >= 0.78 && self.raw_freq(&scored[0].0) >= 120 {
+            if post >= 0.72 && self.raw_freq(&scored[0].0) >= d2_min_rfr(top_eb) {
                 return Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32));
             }
             return None;

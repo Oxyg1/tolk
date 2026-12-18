@@ -71,7 +71,7 @@ export class TolkWasmEngine {
   }
 
   async init(onProgress, onModelState) {
-    onProgress?.(5, 'Компиляция Rust WebAssembly (402 КБ)...');
+    onProgress?.(5, 'Компиляция Rust WebAssembly (416 КБ)...');
     const resp = await fetch('./assets/tolk.wasm');
     const wasmBytes = await resp.arrayBuffer();
     const { instance } = await WebAssembly.instantiate(wasmBytes, {});
@@ -80,9 +80,9 @@ export class TolkWasmEngine {
     this.w.wasm_init();
 
     const fastFiles = [
-      [3, './assets/ru_dict_nat.bin', 'Русский словарь (50K)...', 24, null],
-      [1, './assets/ru_core_nat.bin', 'RuCore v2 (1.1 МБ)...', 52, 'rucore'],
-      [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 64, null],
+      [3, './assets/ru_dict_nat.bin', 'Русский словарь (115K)...', 24, null],
+      [1, './assets/ru_core_nat.bin', 'RuCore v3 (3.5 МБ)...', 56, 'rucore'],
+      [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 66, null],
       [6, './assets/ru_guard.bin', 'RuGuard INT8 (4 КБ)...', 72, 'guard'],
       [8, './assets/en_dict_nat.bin', 'Английский словарь (45K)...', 84, null],
       [7, './assets/en_core_nat.bin', 'EnCore v1 (545 КБ)...', 96, 'encore'],
@@ -95,7 +95,7 @@ export class TolkWasmEngine {
     this.syncOptions();
     this.ready = true;
     onModelState?.('ruphrase', 'loading');
-    onProgress?.(100, 'Ядро готово · загружаю RuPhrase v2 (10.7 МБ)...');
+    onProgress?.(100, 'Ядро готово · загружаю RuPhrase v3 (15.8 МБ)...');
 
     this.loadBlob(2, './assets/ru_phrase_nat.bin').then(() => {
       this.phraseReady = true;

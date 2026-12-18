@@ -4,7 +4,7 @@ export const I18N = {
   ru: {
     dl_win: 'Windows .exe',
     hero_h1: 'Локальная русско-английская нейро-клавиатура прямо в браузере',
-    hero_sub: 'Четыре собственные INT8-нейросети на чистом Rust WebAssembly (402 КБ). Печатай ниже и наблюдай в реальном времени, как модель оценивает вероятности букв, слов, опечаток и контекста - без единого байта на сервер.',
+    hero_sub: 'Четыре собственные INT8-нейросети на чистом Rust WebAssembly (416 КБ). Печатай ниже и наблюдай в реальном времени, как модель оценивает вероятности букв, слов, опечаток и контекста - без единого байта на сервер.',
     m_lat: 'инференс',
     m_zero: '0 Б',
     m_net: 'в облако',
@@ -30,7 +30,7 @@ export const I18N = {
     km_heat: 'Тепловая карта (все 33)',
     log_head: 'Лог событий WASM',
     xr_title: 'Внутри нейросети',
-    xr_tok: 'Токены RuPhrase v2 (vocab 24K)',
+    xr_tok: 'Токены RuPhrase v3 (vocab 42K)',
     xr_chars: 'Следующая буква (Softmax)',
     xr_words: 'Следующее слово (KV-cache)',
     xr_duel: 'Разбор последнего решения',
@@ -76,7 +76,7 @@ export const I18N = {
   en: {
     dl_win: 'Windows .exe',
     hero_h1: 'Local Russian + English neural keyboard right in your browser',
-    hero_sub: 'Four original INT8 neural networks in pure Rust WebAssembly (402 KB). Type below and inspect live letter probabilities, word KV-cache, typo duels and context guards with zero bytes sent to any server.',
+    hero_sub: 'Four original INT8 neural networks in pure Rust WebAssembly (416 KB). Type below and inspect live letter probabilities, word KV-cache, typo duels and context guards with zero bytes sent to any server.',
     m_lat: 'inference',
     m_zero: '0 B',
     m_net: 'to cloud',
@@ -102,7 +102,7 @@ export const I18N = {
     km_heat: 'Full 33-key heatmap',
     log_head: 'WASM event log',
     xr_title: 'Inside the neural net',
-    xr_tok: 'RuPhrase v2 tokens (24K vocab)',
+    xr_tok: 'RuPhrase v3 tokens (42K vocab)',
     xr_chars: 'Next character (Softmax)',
     xr_words: 'Next word (KV-cache)',
     xr_duel: 'Last decision breakdown',
@@ -213,8 +213,8 @@ const PIPELINE_DATA = {
     en: ['4. JCUKEN / QWERTY keyboard physics', 'Typos follow finger geometry: adjacent slips, swaps, and double-taps. Edit-1 and Edit-2 candidates are weighted by staggered physical row coordinates [0.0, 0.35, 0.85] with bonuses for neighbors r <= 1.38.', 'score = edit_bonus(adj:+1.7, swap:+1.5, fat:+1.4) + 1.0*RuCore + 0.55*RuPhrase'],
   },
   neural: {
-    ru: ['5. Квантованные INT8 SwiGLU + RoPE трансформеры', 'RuCore v2 (1.12 МБ), RuPhrase v2 (10.7 МБ, 24K слов с ё) и EnCore v1 (545 КБ) крутятся без PyTorch и Node.js. Пер-строковое INT8 квантование, KV-кэш и кэшированный LM-проецирующий шаг для кандидатов дают 0.3 мс на CPU.', 'matvec_i8_avx2(hidden_state, W_cand[k]) -> log_prob(cand | context) in 0.3 ms'],
-    en: ['5. Quantized INT8 SwiGLU + RoPE transformers', 'RuCore v2 (1.12 MB), RuPhrase v2 (10.7 MB, 24K words with yo) and EnCore v1 (545 KB) run without PyTorch or Node.js. Per-row INT8 quantization, KV-caching and candidate-only LM projection achieve 0.3 ms on CPU.', 'matvec_i8_avx2(hidden_state, W_cand[k]) -> log_prob(cand | context) in 0.3 ms'],
+    ru: ['5. Квантованные INT8 SwiGLU + RoPE трансформеры', 'RuCore v3 (3.54 МБ, 8L SwiGLU+RoPE, val_bpc 1.75), RuPhrase v3 (15.8 МБ, 42K слов с ё) и EnCore v1 (545 КБ) крутятся без PyTorch и Node.js. Пер-строковое INT8 квантование, KV-кэш и проекция кандидатов дают 0.3 мс на CPU.', 'matvec_i8_avx2(hidden_state, W_cand[k]) -> log_prob(cand | context) in 0.3 ms'],
+    en: ['5. Quantized INT8 SwiGLU + RoPE transformers', 'RuCore v3 (3.54 MB, 8L SwiGLU+RoPE, val_bpc 1.75), RuPhrase v3 (15.8 MB, 42K words with yo) and EnCore v1 (545 KB) run without PyTorch or Node.js. Per-row INT8 quantization, KV-caching and candidate projection achieve 0.3 ms on CPU.', 'matvec_i8_avx2(hidden_state, W_cand[k]) -> log_prob(cand | context) in 0.3 ms'],
   },
   context: {
     ru: ['6. Контекстная грамматика и Enter Guard', 'Даже если слово есть в словаре, RuPhrase проверяет пары: «все хорошо -> всё хорошо», «надо учится -> учиться», «одеть куртку -> надеть куртку». Перед Enter 4-килобайтный RuGuard удерживает секреты (PIN/API-ключи) и резкие сообщения.', 'Enter -> RuGuard(4KB INT8) >= 0.90 || secret_re ? HOLD (press 2x) : SEND'],
@@ -428,14 +428,14 @@ export function runDuels(eng) {
 }
 
 const BENCH_ITEMS = [
-  { ru: 'Лишняя соседняя клавиша (extra_fat)', en: 'Adjacent fat-finger extra key', val: 98.5, txt: '98.5%', subRu: '197 / 200 (Edit-1 физика ЙЦУКЕН)', subEn: '197 / 200 (JCUKEN physics Edit-1)', ok: true },
-  { ru: 'Перестановка букв (transposition)', en: 'Adjacent letter transposition', val: 97.5, txt: '97.5%', subRu: '195 / 200 (првиет -> привет)', subEn: '195 / 200 (првиет -> привет)', ok: true },
-  { ru: 'Соседняя клавиша (adj_sub)', en: 'Adjacent key substitution', val: 97.0, txt: '97.0%', subRu: '194 / 200 (радиус r <= 1.38)', subEn: '194 / 200 (radius r <= 1.38)', ok: true },
-  { ru: 'Точность автофикса (1 000 опечаток)', en: 'Autofix precision (1,000 typos)', val: 94.3, txt: '94.3%', subRu: '90.2% recall · 55 ошибок из 1 000', subEn: '90.2% recall · 55 errors in 1,000', ok: false },
-  { ru: 'Грамматика -тся / -ться (precision)', en: '-тся / -ться grammar precision', val: 100.0, txt: '100.0%', subRu: '0 ложных правок на инфинитивах', subEn: '0 false edits on Russian verbs', ok: true },
-  { ru: 'Авто-раскладка EN -> RU (ghbdtn)', en: 'Auto-layout EN -> RU (ghbdtn)', val: 99.6, txt: '99.6%', subRu: '0.00% ложных на английских словах', subEn: '0.00% false positives on English', ok: true },
-  { ru: 'Защита сленга, IT и мата (0% FP)', en: 'Slang, IT terms & profanity safety', val: 100.0, txt: '0.00% FP', subRu: '0.034% общий ложный шум по базе', subEn: '0.034% overall false-positive rate', ok: true },
-  { ru: 'Enter Guard (секреты, PIN, ключи)', en: 'Enter Guard (PINs, API keys)', val: 100.0, txt: '10 / 10', subRu: '4 КБ INT8 + локальный детектор', subEn: '4 KB INT8 + local regex guard', ok: true },
+  { ru: 'Перестановка букв (transposition)', en: 'Adjacent letter transposition', val: 99.0, txt: '99.0%', subRu: '198 / 200 · precision 99.5% (првиет -> привет)', subEn: '198 / 200 · 99.5% precision (првиет -> привет)', ok: true },
+  { ru: 'Лишняя соседняя клавиша (extra_fat)', en: 'Adjacent fat-finger extra key', val: 97.5, txt: '97.5%', subRu: '195 / 200 · precision 98.5% (физика ЙЦУКЕН)', subEn: '195 / 200 · 98.5% precision (JCUKEN physics)', ok: true },
+  { ru: 'Одиночные опечатки (800 тестов)', en: 'Single-edit human typos (800 cases)', val: 96.4, txt: '96.4% / 97.2%', subRu: '771 / 800 recall · 97.2% precision', subEn: '771 / 800 recall · 97.2% precision', ok: true },
+  { ru: 'Все 1 000 опечаток (включая 2-edit)', en: 'All 1,000 typos (incl. hard 2-edit)', val: 94.9, txt: '94.9% / 96.1%', subRu: '949 / 1 000 recall · 96.1% prec · two_edit 89.0%', subEn: '949 / 1,000 recall · 96.1% prec · two_edit 89.0%', ok: false },
+  { ru: 'Грамматика -тся / -ться (precision)', en: '-тся / -ться grammar precision', val: 100.0, txt: '100.0%', subRu: '70.4% recall · 0 ложных правок на 250 глаголах', subEn: '70.4% recall · 0 false edits on 250 verbs', ok: true },
+  { ru: 'Авто-раскладка EN -> RU (ghbdtn)', en: 'Auto-layout EN -> RU (ghbdtn)', val: 100.0, txt: '100.0%', subRu: '250 / 250 · 0.00% ложных на английских словах', subEn: '250 / 250 · 0.00% false positives on English', ok: true },
+  { ru: 'Защита сленга, IT и мата (0% FP)', en: 'Slang, IT terms & profanity safety', val: 100.0, txt: '0.00% FP', subRu: '0.00% сленг/IT · 10/10 реальный лог защищён', subEn: '0.00% slang/IT · 10/10 real-log protected', ok: true },
+  { ru: 'Enter Guard (секреты, PIN, ключи)', en: 'Enter Guard (PINs, API keys)', val: 100.0, txt: '10 / 10', subRu: '4 КБ INT8 + локальный детектор секретов', subEn: '4 KB INT8 + local secret detector', ok: true },
 ];
 
 export function initBenchmarks() {

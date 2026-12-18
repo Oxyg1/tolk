@@ -91,7 +91,7 @@ def pack_dict() -> None:
     for lw in living:
         freq[lw] = max(freq.get(lw, 0), 150)
 
-    ranked = sorted(freq.items(), key=lambda kv: kv[1], reverse=True)[:50000]
+    ranked = sorted(freq.items(), key=lambda kv: kv[1], reverse=True)[:120000]
     out = ENG / 'ru_dict_nat.bin'
     with out.open('wb') as f:
         f.write(b'NRD1')
