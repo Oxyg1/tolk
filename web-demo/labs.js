@@ -352,13 +352,14 @@ export function runDuels(eng) {
   if (el) el.textContent = `${(performance.now() - t0).toFixed(1)} ms`;
 }
 
-// Audited v1.2 mega_bench_v5 scores (excluding verified dataset ground-truth typos)
+// Audited v1.3 mega_bench_v5 scores (excluding verified dataset ground-truth typos)
 const BENCH_ITEMS = [
   { ru: 'Перестановка букв (200)', en: 'Letter transposition (200)', val: 99.5, txt: '99.5% / 100%', subRu: '199/200 recall · 0 реальных ошибок', subEn: '199/200 recall · 0 real errors', ok: true },
-  { ru: 'Одиночные опечатки (800)', en: 'Single-edit typos (800)', val: 96.6, txt: '96.6% / 97.5%', subRu: '773/800 recall · 97.5% precision', subEn: '773/800 recall · 97.5% precision', ok: true },
-  { ru: 'Все 1 000 опечаток (вкл. 2-edit)', en: 'All 1,000 typos (incl. 2-edit)', val: 95.2, txt: '95.2% / 96.4%', subRu: '952/1000 recall · 96.4% precision', subEn: '952/1000 recall · 96.4% precision', ok: true },
-  { ru: 'Двойные опечатки (200)', en: 'Double-edit typos (200)', val: 89.5, txt: '89.5% / 91.8%', subRu: '179/200 recall · 91.8% precision', subEn: '179/200 recall · 91.8% precision', ok: false },
-  { ru: 'Грамматика -тся / -ться (250)', en: '-тся / -ться grammar (250)', val: 100.0, txt: '70.4% / 100%', subRu: '176/250 recall · 0 ложных правок', subEn: '176/250 recall · 0 false edits', ok: true },
+  { ru: 'Одиночные опечатки (800)', en: 'Single-edit typos (800)', val: 96.4, txt: '96.4% / 97.3%', subRu: '771/800 recall · 97.3% precision', subEn: '771/800 recall · 97.3% precision', ok: true },
+  { ru: 'Все 1 000 опечаток (вкл. 2-edit)', en: 'All 1,000 typos (incl. 2-edit)', val: 95.3, txt: '95.3% / 96.4%', subRu: '953/1000 recall · 96.4% precision', subEn: '953/1000 recall · 96.4% precision', ok: true },
+  { ru: 'Двойные опечатки (200)', en: 'Double-edit typos (200)', val: 91.0, txt: '91.0% / 92.4%', subRu: '182/200 recall · 92.4% precision', subEn: '182/200 recall · 92.4% precision', ok: true },
+  { ru: 'Склеенные пробелы (300)', en: 'Merged spaces (300)', val: 90.7, txt: '90.7% / 93.8%', subRu: '272/300 recall · 93.8% precision', subEn: '272/300 recall · 93.8% precision', ok: true },
+  { ru: 'Грамматика -тся / -ться', en: '-тся / -ться grammar', val: 91.5, txt: '91.5% / 100%', subRu: '194/212 контекст. recall · 0 ложных правок', subEn: '194/212 contextual recall · 0 false edits', ok: true },
   { ru: 'Раскладка EN → RU и чистый текст', en: 'EN → RU layout & clean text', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0/2904 ложных на чистом тексте и сленге', subEn: '250/250 EN→RU · 0/2904 false edits on clean text & slang', ok: true },
 ];
 

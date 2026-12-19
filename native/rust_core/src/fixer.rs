@@ -734,8 +734,11 @@ impl RuEngine {
         let mut exact_dedup = false;
         if dedup != low && dedup_chars.len() >= 3 && self.is_valid(&dedup) {
             let fr = self.freq_of(&dedup);
-            add(&mut cands, dedup.clone(), (fr as f32) * 5.0, fr, 2.6);
-            if self.raw_freq(&dedup) >= 20 { exact_dedup = true; }
+            let removed = chars.len().saturating_sub(dedup_chars.len());
+            let rfr_d = self.raw_freq(&dedup);
+            let eb_d = if removed >= 2 && rfr_d < 20 { 1.65 } else { 2.6 };
+            add(&mut cands, dedup.clone(), (fr as f32) * 5.0, fr, eb_d);
+            if rfr_d >= 20 { exact_dedup = true; }
         }
 
         // 2. Direct 1-edit exact adjacent transpositions against ALL 1.46M valid words
@@ -797,27 +800,40 @@ impl RuEngine {
             }
         }
 
-        // 6. Merged-space splits
+        // 6. Merged-space splits (including leading & trailing 1-letter function words)
         if n >= 5 {
-            for i in 1..n - 1 {
+            for i in 1..n {
                 let a: String = chars[..i].iter().collect();
                 let b: String = chars[i..].iter().collect();
-                if n - i < 2 { continue; }
-                let (fa, fb) = if i == 1 {
-                    if !matches!(chars[0], 'в'|'с'|'у'|'к'|'о'|'я'|'и'|'а') { continue; }
-                    let fb = if self.is_valid(&b) { self.freq_of(&b) } else { 0 };
-                    if fb < 250 { continue; }
-                    (50000u32, fb)
+                let (fa, fb, eb_sp) = if i == 1 {
+                    if !matches!(chars[0], 'в'|'с'|'у'|'к'|'о'|'я'|'и'|'а') || n - 1 < 4 { continue; }
+                    if !self.is_valid(&b) { continue; }
+                    let fb = self.raw_freq(&b);
+                    if fb < 10 { continue; }
+                    (50000u32, fb, 1.75f32)
+                } else if n - i == 1 {
+                    if !matches!(chars[n - 1], 'и'|'в'|'с'|'к'|'о'|'у'|'а'|'я') || i < 4 { continue; }
+                    if !self.is_valid(&a) { continue; }
+                    let fa = self.raw_freq(&a);
+                    if fa < 15 { continue; }
+                    let eb_tr = if is_adj(chars[n - 1], chars[n - 2]) || chars[n - 1] == chars[n - 2] { 0.85f32 } else { 1.70f32 };
+                    (fa, 50000u32, eb_tr)
                 } else {
                     if !self.is_valid(&a) || !self.is_valid(&b) { continue; }
                     let fa = self.raw_freq(&a);
                     let fb = self.raw_freq(&b);
-                    let min_p = if i <= 2 || (n - i) <= 2 { 250 } else { 15 };
-                    if fa < min_p || fb < min_p { continue; }
-                    (fa, fb)
+                    let ok_pair = if i <= 2 || (n - i) <= 2 {
+                        fa >= 80 && fb >= 80
+                    } else if i >= 4 && (n - i) >= 4 {
+                        fa.max(fb) >= 10
+                    } else {
+                        fa >= 3 && fb >= 3
+                    };
+                    if !ok_pair { continue; }
+                    (fa.max(5), fb.max(5), 1.95f32)
                 };
                 let jfr = fa.min(fb);
-                add(&mut cands, format!("{} {}", a, b), (jfr as f32) * 2.8, jfr, 1.55);
+                add(&mut cands, format!("{} {}", a, b), (jfr as f32) * 2.8, jfr, eb_sp);
             }
         }
 
@@ -852,7 +868,8 @@ impl RuEngine {
             }
             let best_single_eb = cands.iter().filter(|(k, _)| !k.contains(' ')).map(|(_, v)| v.2).fold(-9.0f32, f32::max);
             let best_d1_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 1.2).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
-            if best_single_eb < 1.4 || (best_single_eb < 2.35 && best_d1_fr < 10) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
+            let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && (best_d1_fr >= 1 || n >= 6);
+            if best_single_eb < 1.4 || (!exact_trans_ok && best_single_eb < 2.55 && best_d1_fr < 10) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
                 self.collect_d2(&chars, &dedup, &dedup_chars, &mut cands);
             }
         }
@@ -910,7 +927,7 @@ impl RuEngine {
                 for &c in &dc[..i] { sw.push(c); }
                 sw.push(dc[i + 1]); sw.push(dc[i]);
                 for &c in &dc[i + 2..] { sw.push(c); }
-                if self.is_valid(&sw) { let fr = self.freq_of(&sw); add(sw, (fr as f32) * 1.8, fr, 0.45); }
+                if self.is_valid(&sw) { let fr = self.freq_of(&sw); add(sw, (fr as f32) * 1.8, fr, 0.65); }
             }
             for i in 0..dc.len() {
                 if let Some(adjs) = self.adj.get(&dc[i]) {
@@ -948,7 +965,24 @@ impl RuEngine {
                         if dl2(chars, &cc) <= 2 {
                             let fr = self.freq_of(cand);
                             let min_sw = if chars.len() >= 7 { 3 } else { 25 };
-                            if fr >= min_sw { add(cand.clone(), (fr as f32) * 1.5, fr, 0.50); }
+                            if fr >= min_sw { add(cand.clone(), (fr as f32) * 1.5, fr, 0.55); }
+                        }
+                    }
+                }
+                // Long-word swap + 1-insert rescue against all 1.46M valid forms (e.g. прибатлиская -> прибалтийская)
+                if chars.len() >= 9 {
+                    let swc: Vec<char> = sw.chars().collect();
+                    let mut ins = String::with_capacity(sw.len() + 2);
+                    for j in 0..=swc.len() {
+                        for &ch in &RU_ALPHA {
+                            ins.clear();
+                            for &c in &swc[..j] { ins.push(c); }
+                            ins.push(ch);
+                            for &c in &swc[j..] { ins.push(c); }
+                            if self.is_valid(&ins) {
+                                let fr = self.freq_of(&ins);
+                                add(ins.clone(), (fr as f32) * 1.4, fr, 0.50);
+                            }
                         }
                     }
                 }
@@ -1032,10 +1066,46 @@ impl RuEngine {
         let pair = vec![low.to_string(), twin.clone()];
         let lm_s = self.core_score_candidates(prefix_before, &pair);
         let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &pair);
-        let s_orig = lm_s[0] + if !ph_s.is_empty() { 0.35 * ph_s.get(low).copied().unwrap_or(ph_unk) } else { 0.0 };
-        let s_twin = lm_s[1] + if !ph_s.is_empty() { 0.35 * ph_s.get(&twin).copied().unwrap_or(ph_unk) } else { 0.0 };
+        let mut s_orig = lm_s[0] + if !ph_s.is_empty() { 0.50 * ph_s.get(low).copied().unwrap_or(ph_unk) } else { 0.0 };
+        let mut s_twin = lm_s[1] + if !ph_s.is_empty() { 0.50 * ph_s.get(&twin).copied().unwrap_or(ph_unk) } else { 0.0 };
+
+        // Russian syntactic governing-word cue for infinitive (-ться) vs finite 3rd-person (-тся)
+        // Stop at clause boundaries (',', '.', '!', '?', 'и', 'но', 'а', 'что', 'если', 'когда') so earlier modals don't leak
+        let mut prev_words: Vec<String> = Vec::new();
+        for tok in prefix_before.split_whitespace().rev().take(4) {
+            let clean = norm_ru(tok.trim_matches(|c: char| !c.is_alphabetic()));
+            if clean.is_empty() { break; }
+            prev_words.push(clean.clone());
+            if tok.ends_with(',') || tok.ends_with('.') || tok.ends_with('?') || tok.ends_with('!') || matches!(clean.as_str(), "и"|"но"|"а"|"что"|"если"|"когда") {
+                break;
+            }
+        }
+        let mut inf_cue = false;
+        let mut fin_cue = false;
+        for (idx, pw) in prev_words.iter().enumerate() {
+            let is_inf = matches!(
+                pw.as_str(),
+                "надо"|"нужно"|"можно"|"нельзя"|"стоит"|"пора"|"чтобы"|"хочу"|"хочешь"|"хочет"|"хотим"|"хотите"|"хотят"|
+                "хотел"|"хотела"|"хотели"|"хочется"|"хотелось"|"могу"|"можешь"|"может"|"можем"|"можете"|"могут"|
+                "мог"|"могла"|"могли"|"буду"|"будешь"|"будет"|"будем"|"будете"|"будут"|"должен"|"должна"|"должны"|
+                "начал"|"начала"|"начали"|"стал"|"стала"|"стали"|"перестал"|"перестала"|"перестали"|"решил"|"решила"|"решили"|
+                "пытаюсь"|"пытается"|"пытался"|"пыталась"|"пытались"|"стараюсь"|"старается"|"старался"|"старалась"|
+                "придется"|"пришлось"|"удалось"|"удастся"|"успеть"|"успел"|"успела"|"любит"|"люблю"|"любят"|"боюсь"|"боится"|"боятся"|
+                "мечтаю"|"мечтает"|"собираюсь"|"собирается"|"готов"|"готова"|"готовы"|"рад"|"рада"|"приятно"|"сложно"|"трудно"|"легко"|"важно"|"лучше"|"проще"|"незачем"|"некуда"|"нечего"|"стремится"|"стремятся"|"предпочитаю"|"предпочитает"|"рано"|"мода"
+            );
+            if is_inf { inf_cue = true; break; }
+            if idx == 0 && matches!(pw.as_str(), "он"|"она"|"оно"|"они"|"кто"|"что"|"все"|"это"|"мне"|"тебе"|"ему"|"ей"|"нам"|"вам"|"им"|"здесь"|"тут"|"там") {
+                fin_cue = true;
+            }
+        }
+        let twin_is_inf = twin.ends_with("ться");
+        if inf_cue {
+            if twin_is_inf { s_twin += 0.70; } else { s_orig += 0.70; }
+        } else if fin_cue {
+            if !twin_is_inf { s_twin += 0.55; } else { s_orig += 0.55; }
+        }
         let margin = s_twin - s_orig;
-        if margin >= 1.75 {
+        if margin >= 0.72 {
             let conf = (100.0f32 / (1.0 + (-margin).exp())).round().min(99.0) as i32;
             return Some((twin, conf));
         }
@@ -1136,8 +1206,10 @@ impl RuEngine {
         let best_d1_real_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
         // Protect exact 1-edit transpositions (eb ~ 2.4) & strong 1-edit hits from 2-edit decoys,
         // while allowing ultra-high-freq 2-edit rescues (e.g. вообще 25K vs вобле 3) and never letting merged spaces block single words!
-        let drop_d2_hard = (best_single_eb >= 2.35 && best_single_eb < 2.55)
+        let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && (best_d1_real_fr >= 1 || clen >= 6);
+        let drop_d2_hard = exact_trans_ok
             || (best_single_eb >= 1.4 && best_d1_real_fr >= 10)
+            || (best_single_eb >= 0.90 && best_d1_real_fr >= 120)
             || (best_single_eb >= 2.55 && best_d1_real_fr >= 20);
         let mut pool: Vec<(String, f32, u32, f32)> = cands.into_iter()
             .filter(|(k, v)| {
@@ -1195,12 +1267,13 @@ impl RuEngine {
             let min_fr = if eb >= 1.2 && clen >= 5 { 5 } else { 20 };
             if fr < min_fr { continue; }
             let sw = if !ph_s.is_empty() && !w.contains(' ') { 0.30 * ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
+            let space_comp = if w.contains(' ') { 2.15 } else { 0.0 };
             let freq_term = if rfr == 0 && !w.contains(' ') {
                 if eb >= 2.2 { -0.15 } else if eb >= 1.2 { -0.40 } else { -0.95 }
             } else {
                 0.07 * (fr.max(1) as f32).ln()
             };
-            let total = lm_s[i] + sw + eb + freq_term;
+            let total = lm_s[i] + space_comp + sw + eb + freq_term;
             scored.push((w, total, fr, eb));
         }
         if scored.is_empty() { return None; }
@@ -1221,7 +1294,8 @@ impl RuEngine {
             }
             return None;
         }
-        if post >= 0.58 || (post >= 0.45 && ratio >= 1.55) {
+        let d1_vs_d2 = top_eb >= 1.35 && scored[1].3 < 0.70 && post >= 0.46;
+        if post >= 0.58 || (post >= 0.45 && ratio >= 1.55) || d1_vs_d2 {
             Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32))
         } else {
             None
