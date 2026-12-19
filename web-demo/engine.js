@@ -11,14 +11,6 @@ const RU2EN_LINE = { ...RU2EN, '.': '/', ',': '?', '?': '&', ':': '^', ';': '$' 
 
 const SECRET_RE = /(?:пин|pin|парол\w*|pass\w*|код|code|cvv|cvc|карт\w*|токен|token|ключ|key|секрет|secret)(?:\s+[а-яёa-z_-]{1,16}){0,3}\s*[:=\-]?\s*\S*\d{3,}|\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-zA-Z0-9]{16,}|ghp_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})\b/i;
 
-const VSYO_NEXT = new Set([
-  'равно','таки','время','остальное','еще','зря','больше','меньше','лучше','хуже','чаще','дальше',
-  'хорошо','нормально','отлично','круто','супер','норм','ок','окей','кайф','классно','верно',
-  'правильно','логично','честно','понятно','ясно','видно','слышно','известно','решено','сделано',
-  'готово','плохо','сложно','просто','легко','трудно','странно','будет','было','стало','получилось',
-  'получается','работает','идет','прошло','проходит','зависит','начинается','меняется','случилось',
-  'сломалось','зависло','упало','пропало','осталось','болит','горит','стоит','лежит','хватает',
-]);
 const CLOTHES = new Set([
   'куртку','шапку','пальто','кофту','штаны','кроссовки','очки','маску','футболку','джинсы',
   'свитер','платье','рубашку','туфли','ботинки','перчатки','наушники','костюм','пиджак','носки',
@@ -71,7 +63,7 @@ export class TolkWasmEngine {
   }
 
   async init(onProgress, onModelState) {
-    onProgress?.(5, 'Компиляция Rust WebAssembly (416 КБ)...');
+    onProgress?.(5, 'Компиляция Rust WebAssembly...');
     const resp = await fetch('./assets/tolk.wasm');
     const wasmBytes = await resp.arrayBuffer();
     const { instance } = await WebAssembly.instantiate(wasmBytes, {});
@@ -83,7 +75,7 @@ export class TolkWasmEngine {
       [3, './assets/ru_dict_nat.bin', 'Русский словарь (115K)...', 24, null],
       [1, './assets/ru_core_nat.bin', 'RuCore v3 (3.5 МБ)...', 56, 'rucore'],
       [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 66, null],
-      [6, './assets/ru_guard.bin', 'RuGuard INT8 (4 КБ)...', 72, 'guard'],
+      [6, './assets/ru_guard.bin', 'RuGuard INT8 (512 КиБ)...', 72, 'guard'],
       [8, './assets/en_dict_nat.bin', 'Английский словарь (45K)...', 84, null],
       [7, './assets/en_core_nat.bin', 'EnCore v1 (545 КБ)...', 96, 'encore'],
     ];
@@ -153,15 +145,21 @@ export class TolkWasmEngine {
     const prevRaw = parts[parts.length - 1];
     const prevL = prevRaw.toLowerCase();
     const nw = normRu(word);
-    if (this.opts.eyo && prevL === 'все' && VSYO_NEXT.has(nw)) {
-      const rep = prevRaw[0] === prevRaw[0].toUpperCase() ? 'Всё' : 'всё';
-      return { oldWord: `${prevRaw} ${word}`, newWord: `${rep} ${word}`, conf: 98, ms: 0.05 };
+    const gap = lineBeforeWord.match(/ +$/)?.[0];
+    if (!gap || !lineBeforeWord.endsWith(prevRaw + gap)) return null;
+    if (this.opts.eyo && prevL === 'все') {
+      const conf = this._withStr(lineBeforeWord, (p, n) =>
+        this._withStr(word, (w, m) => this.w.wasm_vsyo(p, n, w, m)));
+      if (conf) {
+        const rep = prevRaw.slice(0, -1) + (prevRaw.endsWith('Е') ? 'Ё' : 'ё');
+        return { oldWord: prevRaw + gap + word, newWord: rep + gap + word, conf, ms: 0.05 };
+      }
     }
     if (this.opts.grammar && CLOTHES.has(nw)) {
       const repBase = ODET_MAP[normRu(prevRaw)];
       if (repBase) {
         const rep = prevRaw[0] === prevRaw[0].toUpperCase() ? repBase[0].toUpperCase() + repBase.slice(1) : repBase;
-        return { oldWord: `${prevRaw} ${word}`, newWord: `${rep} ${word}`, conf: 99, ms: 0.05 };
+        return { oldWord: `${prevRaw}${gap}${word}`, newWord: `${rep}${gap}${word}`, conf: 99, ms: 0.05 };
       }
     }
     return null;

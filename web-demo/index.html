@@ -6,7 +6,7 @@
   <title>Tolk | Локальная русско-английская нейро-клавиатура (Rust WASM)</title>
   <meta name="description" content="4 локальные INT8-нейросети в Rust WebAssembly: автофикс опечаток, нейро-раскладка, фразы по Tab, живой рентген вероятностей и Enter Guard. 0 байт в облако." />
   <meta property="og:title" content="Tolk | Локальная нейро-клавиатура (Rust WASM)" />
-  <meta property="og:description" content="4 INT8-нейросети в браузере без сервера: живой рентген вероятностей, тепловая карта клавиш и 5 900 честных автотестов." />
+  <meta property="og:description" content="4 INT8-нейросети в браузере без сервера: живой рентген вероятностей, тепловая карта клавиш и результаты тестов Windows." />
   <meta property="og:image" content="./og-banner.png" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="./favicon.ico" sizes="any" />
@@ -144,7 +144,7 @@
         <div class="xr-block">
           <div class="xr-lbl">
             <span>Enter Guard</span>
-            <span id="xr-guard-val" class="mono">0.00 / 0.81</span>
+            <span id="xr-guard-val" class="mono">0.00</span>
           </div>
           <div class="guard-meter">
             <div id="xr-guard-fill" class="guard-fill"></div>
@@ -161,7 +161,7 @@
         <div class="lab-tabs" role="tablist" aria-label="Разделы лаборатории">
           <button type="button" class="lab-tab active" role="tab" aria-selected="true" data-tab="duels" data-i18n="tab_duels">Смысловые дуэли</button>
           <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="engine" data-i18n="tab_engine">Физика ЙЦУКЕН и движок</button>
-          <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="bench" data-i18n="tab_bench">Бенчмарки (5 900)</button>
+          <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="bench" data-i18n="tab_bench">Тесты Windows</button>
         </div>
       </div>
 
@@ -199,7 +199,7 @@
       </div>
 
       <div id="tab-bench" class="tab-panel" role="tabpanel" hidden>
-        <p class="bench-note" data-i18n="bench_sub">Результаты на 5 900 автотестах (без ошибок разметки в датасете) · Ryzen 5 7500F (AVX2).</p>
+        <p class="bench-note" data-i18n="bench_sub">Windows x64 (Ryzen 5 7500F AVX2) · отложенные выборки корпуса · подсказки за 1.2 мс.</p>
         <div class="bench-split">
           <div class="bench-bars" id="bench-bars"></div>
           <div class="table-card">
@@ -212,7 +212,7 @@
                 <tr><td><b>RuCore v3</b></td><td>8L SwiGLU+RoPE · 3.55M</td><td class="mono sig">3.54 MB</td><td class="mono">0.3 ms</td></tr>
                 <tr><td><b>RuPhrase v3</b></td><td>6L SwiGLU+RoPE · 42K + ё</td><td class="mono sig">15.8 MB</td><td class="mono">1.4 ms</td></tr>
                 <tr><td><b>EnCore v1</b></td><td>5L SwiGLU+RoPE · 536K</td><td class="mono sig">545 KB</td><td class="mono">0.5 ms</td></tr>
-                <tr><td><b>RuGuard</b></td><td>4096-dim n-gram INT8</td><td class="mono sig">4 KB</td><td class="mono">0.08 ms</td></tr>
+                <tr><td><b>RuGuard</b></td><td>524288-dim n-gram INT8</td><td class="mono sig">512 KiB</td><td class="mono">0.08 ms</td></tr>
               </tbody>
             </table>
           </div>

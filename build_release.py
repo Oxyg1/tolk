@@ -71,7 +71,7 @@ def main() -> None:
     subprocess.run(cmd, check=True)
 
     app_dir = REL / 'Tolk'
-    for doc in ('README.md', 'LICENSE'):
+    for doc in ('README.md', 'LICENSE', 'QUALITY.md'):
         p = BASE / doc
         if p.exists():
             shutil.copy2(p, app_dir / doc)

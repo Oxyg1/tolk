@@ -102,6 +102,9 @@ pub struct Transformer {
     up_buf: Vec<f32>,
     scores_buf: Vec<f32>,
     pub logits: Vec<f32>,
+    // Only track tokens fed through forward_prefix. A speculative step
+    // invalidates cached IDs from its position onwards.
+    prefix_ids: Vec<usize>,
 }
 
 
@@ -217,13 +220,27 @@ impl Transformer {
             up_buf: vec![0.0; d_ff],
             scores_buf: vec![0.0; max_seq],
             logits: vec![0.0; vocab_size],
+            prefix_ids: Vec::with_capacity(max_seq),
         })
     }
 
 
+    pub fn forward_prefix(&mut self, ids: &[usize], compute_head: bool) {
+        // Always recompute the final position: a speculative branch can change
+        // x_buf and logits without touching the common prefix's K/V vectors.
+        let last = ids.len() - 1;
+        let shared = ids[..last].iter().zip(&self.prefix_ids)
+            .take_while(|(a, b)| a == b).count();
+        for (pos, &tid) in ids.iter().enumerate().skip(shared) {
+            self.step_token(tid, pos, compute_head && pos == last);
+            self.prefix_ids.push(tid);
+        }
+    }
+
     #[inline]
     pub fn step_token(&mut self, tid: usize, pos_in: usize, compute_head: bool) {
         let pos = if pos_in >= self.max_seq { self.max_seq - 1 } else { pos_in };
+        self.prefix_ids.truncate(pos);
         let d = self.d_model;
         let nh = self.n_heads;
         let hd = self.head_dim;

@@ -11,12 +11,12 @@ license: mit
 
 # Tolk: Local RU + EN Neural Keyboard (WebAssembly Lab)
 
-100% local, zero-server Russian + English AI typing assistant compiled from pure Rust to WebAssembly (`416 KB`) with four original INT8 SwiGLU+RoPE Transformers:
+100% local, zero-server Russian + English AI typing assistant compiled from pure Rust to WebAssembly with three INT8 Transformers, a tone classifier, a candidate ranker and a contextual ё model.
 
 - **RuCore v3** (`3.54 MB`, 8-layer SwiGLU+RoPE char Transformer, `3.55M` params, `val_bpc = 1.747`)
 - **RuPhrase v3** (`15.8 MB`, 6-layer SwiGLU+RoPE `42K`-word Transformer with native `ё`, `15.3M` params)
 - **EnCore v1** (`545 KB`, 5-layer SwiGLU+RoPE English char Transformer)
-- **RuGuard** (`4 KB`, INT8 toxicity + secret Enter Guard)
+- **RuGuard** (`512 KiB`, INT8 tone classifier with separate secret detection rules)
 
 ## Inside this interactive Space
 - **Live Neural X-Ray**: real token IDs, Shannon entropy `H` (bits), next-character softmax bars, next-word KV-cache probabilities, candidate competition score table (`Phys` + `Core` + `Phrase`), and live `RuGuard` meter.

@@ -517,6 +517,7 @@ class MakesSenseApp:
             delay = max(0.15, self.cfg.get('pause_ms', 370) / 1000.0)
             if time.monotonic() - self._last_type_ts >= delay:
                 self._pause_checked = True
+                request = (self._last_type_ts, self._lang)
                 if self._lang == 'ru':
                     if not self.cfg.get('ru_enabled', True):
                         continue
@@ -527,6 +528,8 @@ class MakesSenseApp:
                         continue
                     res = self.en.on_pause()
                     ctx = res.get('ctx', '')
+                if request != (self._last_type_ts, self._lang) or not self._pause_checked:
+                    continue
                 self._offering = res.get('offering', False)
                 sug = res.get('suggestion', '')
                 top_next = res.get('next') or []

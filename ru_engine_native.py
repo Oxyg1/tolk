@@ -3,6 +3,8 @@ Uses ~28 MB native RAM instead of ~420 MB Python+NumPy and runs 10-20x faster.""
 import ctypes
 import re
 import time
+import threading
+from functools import wraps
 from pathlib import Path
 
 from ru_lexicon import is_living_ru_word
@@ -52,8 +54,18 @@ class _SubInfo:
         return {w: self._scorer(w) for w in words} if self._scorer else {}
 
 
+def _serialized(method):
+    """ctypes releases the GIL. The hook and pause worker share one Rust engine."""
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class NativeRussianEngine:
     def __init__(self, engine_dir: Path, user_path: Path | None = None):
+        self._lock = threading.RLock()
         dll_path = engine_dir / 'tolk_core.dll'
         if not dll_path.exists():
             dll_path = engine_dir / 'makes_sense_native.dll'
@@ -110,6 +122,9 @@ class NativeRussianEngine:
         d.ms_guard_score.restype = ctypes.c_float
         d.ms_guard_threshold.argtypes = [ctypes.c_void_p]
         d.ms_guard_threshold.restype = ctypes.c_float
+        if hasattr(d, 'ms_vsyo'):
+            d.ms_vsyo.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+            d.ms_vsyo.restype = ctypes.c_int
         d.ms_find_fix.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         d.ms_find_fix.restype = ctypes.c_int
         d.ms_complete.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
@@ -125,6 +140,7 @@ class NativeRussianEngine:
         d.ms_en_complete.restype = ctypes.c_int
 
 
+    @_serialized
     def set_options(self, eyo: bool = False, grammar: bool = True, multi_word: bool = True) -> None:
         self.eyo_enabled = bool(eyo)
         self.grammar_enabled = bool(grammar)
@@ -132,6 +148,7 @@ class NativeRussianEngine:
         if getattr(self, '_ptr', None):
             self._dll.ms_set_options(self._ptr, int(self.eyo_enabled), int(self.grammar_enabled), int(self.multi_word_enabled))
 
+    @_serialized
     def close(self) -> None:
         if getattr(self, '_ptr', None):
             self._dll.ms_free(self._ptr)
@@ -140,12 +157,15 @@ class NativeRussianEngine:
     def __del__(self):
         self.close()
 
+    @_serialized
     def is_valid_word(self, w: str) -> bool:
         return bool(self._dll.ms_is_valid(self._ptr, w.encode('utf-8')))
 
+    @_serialized
     def word_freq(self, w: str) -> int:
         return int(self._dll.ms_freq(self._ptr, w.encode('utf-8')))
 
+    @_serialized
     def score_word(self, w: str) -> float:
         return float(self._dll.ms_score_word(self._ptr, w.encode('utf-8')))
 
@@ -157,6 +177,7 @@ class NativeRussianEngine:
             if w:
                 self._dll.ms_learn_word(self._ptr, w.encode('utf-8'))
 
+    @_serialized
     def learn_word(self, word: str) -> None:
         nw = _norm(word.strip())
         if not nw:
@@ -182,6 +203,7 @@ class NativeRussianEngine:
                 words.append(w)
         return words
 
+    @_serialized
     def remove_user_word(self, word: str) -> None:
         nw = _norm(word.strip())
         words = [w for w in self.get_user_words() if _norm(w) != nw]
@@ -192,6 +214,7 @@ class NativeRussianEngine:
                 pass
         self._dll.ms_unlearn_word(self._ptr, nw.encode('utf-8'))
 
+    @_serialized
     def reset(self) -> None:
         self.line = ''
         self.suggestion = ''
@@ -220,37 +243,24 @@ class NativeRussianEngine:
                 return {'oldWord': word, 'newWord': new_w, 'conf': int(conf_s)}
         return None
 
-    def _check_post_pair(self, w: str) -> dict | None:
-        prefix_before = self.line[:-len(w)].rstrip()
-        if not prefix_before:
+    def _check_post_pair(self, w: str, corrected: str) -> dict | None:
+        prefix = self.line[:-len(w)]
+        if not prefix.endswith(' '):
             return None
-        prev_raw = prefix_before.split()[-1]
-        prev_l = prev_raw.lower()
-        nw = _norm(w)
-
-        # 1. Retrospective 'все <singular neuter/predicate/3sg verb>' -> 'всё <word>' when ё-fikator is ON!
-        if self.eyo_enabled and prev_l == 'все':
-            vsyo_next = {
-                # Idioms & comparatives
-                'равно', 'таки', 'время', 'остальное', 'еще', 'зря',
-                'больше', 'меньше', 'лучше', 'хуже', 'чаще', 'дальше', 'ближе', 'выше', 'ниже',
-                'проще', 'сложнее', 'труднее', 'быстрее', 'медленнее', 'сильнее', 'круче', 'дороже', 'дешевле',
-                # Neuter short predicates (plural takes -ы/-и, NEVER -о)
-                'хорошо', 'нормально', 'отлично', 'круто', 'супер', 'норм', 'ок', 'окей', 'кайф', 'классно',
-                'заебись', 'охуенно', 'пиздато', 'верно', 'правильно', 'логично', 'честно', 'серьезно',
-                'понятно', 'ясно', 'видно', 'слышно', 'известно', 'решено', 'сделано', 'сказано', 'написано',
-                'готово', 'занято', 'закрыто', 'открыто', 'чисто', 'пусто', 'тихо', 'темно', 'светло',
-                'тепло', 'холодно', 'жарко', 'плохо', 'сложно', 'просто', 'легко', 'трудно', 'странно',
-                'печально', 'грустно', 'весело', 'смешно', 'страшно', 'больно', 'здорово', 'вкусно',
-                # Singular neuter past & 3rd-person singular verbs (plural 'все' MUST take -ли/-ют/-ят!)
-                'будет', 'было', 'стало', 'получилось', 'получается', 'работает', 'идет', 'прошло', 'проходит',
-                'зависит', 'начинается', 'заканчивается', 'меняется', 'случилось', 'произошло', 'вышло',
-                'сломалось', 'полетело', 'зависло', 'упало', 'пропало', 'сгорело', 'исчезло', 'осталось',
-                'болит', 'горит', 'висит', 'лежит', 'стоит', 'летит', 'растет', 'течет', 'хватает', 'работало',
-            }
-            if nw in vsyo_next:
-                rep = 'Всё' if prev_raw[0].isupper() else 'всё'
-                return {'oldWord': f'{prev_raw} {w}', 'newWord': f'{rep} {w}', 'conf': 98}
+        before = prefix.rstrip(' ')
+        if not before.strip():
+            return None
+        gap = prefix[len(before):]
+        prev_raw = before.split()[-1]
+        if not self.line.endswith(prev_raw + gap + w):
+            return None
+        nw = _norm(corrected)
+        old = prev_raw + gap + w
+        if self.eyo_enabled and prev_raw.lower() == 'все' and hasattr(self._dll, 'ms_vsyo'):
+            conf = self._dll.ms_vsyo(before.encode(), corrected.encode())
+            if conf:
+                rep = prev_raw[:-1] + ('Ё' if prev_raw[-1].isupper() else 'ё')
+                return {'oldWord': old, 'newWord': rep + gap + corrected, 'conf': conf}
 
         # 2. Retrospective 'одеть <одежда>' -> 'надеть <одежда>'
         if not self.grammar_enabled:
@@ -271,10 +281,13 @@ class NativeRussianEngine:
         rep = odet_map.get(_norm(prev_raw))
         if not rep:
             return None
-        if prev_raw[0].isupper():
+        if prev_raw.isupper():
+            rep = rep.upper()
+        elif prev_raw[0].isupper():
             rep = rep[0].upper() + rep[1:]
-        return {'oldWord': f'{prev_raw} {w}', 'newWord': f'{rep} {w}', 'conf': 99}
+        return {'oldWord': old, 'newWord': rep + gap + corrected, 'conf': 99}
 
+    @_serialized
     def on_char(self, ch: str) -> dict:
         self.offering = False
         self.suggestion = ''
@@ -284,8 +297,16 @@ class NativeRussianEngine:
             w = self._current_word()
             if w:
                 fix = self._find_fix(w)
-                if not fix:
-                    fix = self._check_post_pair(w)
+                if fix and w.isupper():
+                    fix['newWord'] = fix['newWord'].upper()
+                elif fix and w[0].isupper():
+                    fix['newWord'] = fix['newWord'][0].upper() + fix['newWord'][1:]
+                corrected = fix['newWord'] if fix else w
+                pair = self._check_post_pair(w, corrected)
+                if pair:
+                    if fix:
+                        pair['conf'] = min(pair['conf'], fix['conf'])
+                    fix = pair
                 final_w = fix['newWord'] if fix else w
                 if fix:
                     old_len = len(fix['oldWord'])
@@ -299,12 +320,14 @@ class NativeRussianEngine:
             self.line = (self.line + ch)[-128:]
         return {'fix': fix, 'offering': False, 'suggestion': ''}
 
+    @_serialized
     def on_backspace(self) -> None:
         self.line = self.line[:-1]
         self.offering = False
         self.suggestion = ''
         self.hold_until = 0.0
 
+    @_serialized
     def on_pause(self) -> dict:
         w = self._current_word()
         if not w and self.line.endswith(' ') and self.memory:
@@ -346,6 +369,7 @@ class NativeRussianEngine:
         self.suggestion = ''
         return {'offering': False, 'suggestion': '', 'ctx': w, 'next': self.last_top_next}
 
+    @_serialized
     def on_tab(self) -> dict:
         if self.offering and self.suggestion:
             accepted = self.suggestion
@@ -355,6 +379,7 @@ class NativeRussianEngine:
             return {'swallow': True, 'accepted': accepted}
         return {'swallow': False, 'accepted': ''}
 
+    @_serialized
     def on_enter(self) -> dict:
         self.offering = False
         self.suggestion = ''
@@ -382,6 +407,7 @@ class NativeEnglishEngine:
 
     def __init__(self, ru_parent: NativeRussianEngine):
         self._ru = ru_parent
+        self._lock = ru_parent._lock
         self._buf = ctypes.create_string_buffer(256)
         self.line = ''
         self.suggestion = ''
@@ -393,6 +419,7 @@ class NativeEnglishEngine:
         self.last_infer_ms: float = 0.0
         self.last_conf: int = 0
 
+    @_serialized
     def reset(self) -> None:
         self.line = ''
         self.suggestion = ''
@@ -406,6 +433,7 @@ class NativeEnglishEngine:
             i -= 1
         return self.line[i + 1:]
 
+    @_serialized
     def on_char(self, ch: str) -> dict:
         self.offering = False
         self.suggestion = ''
@@ -431,12 +459,14 @@ class NativeEnglishEngine:
             self.line = (self.line + ch)[-128:]
         return {'fix': fix, 'offering': False, 'suggestion': ''}
 
+    @_serialized
     def on_backspace(self) -> None:
         self.line = self.line[:-1]
         self.offering = False
         self.suggestion = ''
         self.hold_until = 0.0
 
+    @_serialized
     def on_pause(self) -> dict:
         w = self._current_word()
         t0 = time.perf_counter()
@@ -465,6 +495,7 @@ class NativeEnglishEngine:
         self.suggestion = ''
         return {'offering': False, 'suggestion': '', 'ctx': w, 'next': self.last_top_next}
 
+    @_serialized
     def on_tab(self) -> dict:
         if self.offering and self.suggestion:
             accepted = self.suggestion
@@ -474,6 +505,7 @@ class NativeEnglishEngine:
             return {'swallow': True, 'accepted': accepted}
         return {'swallow': False, 'accepted': ''}
 
+    @_serialized
     def on_enter(self) -> dict:
         self.offering = False
         self.suggestion = ''

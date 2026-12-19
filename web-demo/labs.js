@@ -32,14 +32,14 @@ export const I18N = {
     lab_h2: 'Как это работает',
     tab_duels: 'Смысловые дуэли',
     tab_engine: 'Физика ЙЦУКЕН и движок',
-    tab_bench: 'Бенчмарки (5 900)',
+    tab_bench: 'Тесты Windows',
     duels_sub: 'Оба слова есть в словаре. Только контекст нейросети решает, что исправить, а что не трогать.',
     duels_run: 'Прогнать в WASM',
     st_in: 'Ввод', st_lay: 'Раскладка', st_hash: '1.46M FNV-1a',
     st_phys: 'ЙЦУКЕН', st_nn: 'SwiGLU+RoPE', st_ctx: 'Контекст',
     phys_h: 'Матрица соседних клавиш ЙЦУКЕН',
     phys_note: 'Сдвиг рядов [0.0 / 0.35 / 0.85]. Соседи в радиусе r <= 1.38 получают физический приоритет.',
-    bench_sub: 'Результаты на 5 900 автотестах (без ошибок разметки в датасете) · Ryzen 5 7500F (AVX2).',
+    bench_sub: 'Windows x64 (Ryzen 5 7500F AVX2) · отложенные выборки корпуса · подсказки за 1.2 мс.',
     mod_h3: '4 локальные INT8-модели (без Node.js)',
     th_mod: 'Модель', th_arch: 'Архитектура', th_sz: 'Вес',
     dl_h2: 'Tolk для всего Windows',
@@ -78,14 +78,14 @@ export const I18N = {
     lab_h2: 'How it works',
     tab_duels: 'Context duels',
     tab_engine: 'JCUKEN physics & engine',
-    tab_bench: 'Benchmarks (5,900)',
+    tab_bench: 'Windows tests',
     duels_sub: 'Both words are valid Russian. Only sentence context decides what to fix and what to leave untouched.',
     duels_run: 'Run in WASM',
     st_in: 'Input', st_lay: 'Layout', st_hash: '1.46M FNV-1a',
     st_phys: 'JCUKEN', st_nn: 'SwiGLU+RoPE', st_ctx: 'Context',
     phys_h: 'Interactive JCUKEN neighbor distance matrix',
     phys_note: 'Row stagger [0.0 / 0.35 / 0.85]. Physical neighbors within r <= 1.38 get priority bonuses.',
-    bench_sub: '5,900 held-out tests (excluding dataset ground-truth typos) · Ryzen 5 7500F (AVX2).',
+    bench_sub: 'Windows x64 (Ryzen 5 7500F AVX2) · held-out corpus slices · 1.2 ms suggestions.',
     mod_h3: '4 local INT8 models (zero Node.js)',
     th_mod: 'Model', th_arch: 'Architecture', th_sz: 'Size',
     dl_h2: 'Tolk system-wide on Windows',
@@ -175,16 +175,16 @@ const PIPELINE_DATA = {
     en: ['3. 1,458,258 wordforms in 0.3 us', 'Sorted 64-bit FNV-1a hashes of Russian morphology plus IT slang. Binary search guarantees 0.00% false positives on slang and tech terms.', 'fnv1a64("деплойнуть") -> binary_search(1_458_258) -> VALID'],
   },
   physics: {
-    ru: ['4. Физика ЙЦУКЕН и 2-edit поиск', 'Генерация Edit-1 + физический Edit-2 (swap+del1, fat+adj) по 115K частотному словарю с координатами рядов [0.0, 0.35, 0.85].', 'score = phys_bonus(r <= 1.38) + 1.0*RuCore + 0.30*RuPhrase'],
-    en: ['4. JCUKEN physics & 2-edit search', 'Edit-1 plus physical Edit-2 (swap+del1, fat+adj) across a 115K frequency lexicon using staggered key geometry [0.0, 0.35, 0.85].', 'score = phys_bonus(r <= 1.38) + 1.0*RuCore + 0.30*RuPhrase'],
+    ru: ['4. Физика ЙЦУКЕН и 2-edit поиск', 'Генерация Edit-1 + физический Edit-2 (swap+del1, fat+adj) по 115K частотному словарю с координатами рядов [0.0, 0.35, 0.85].', 'score = dot(weights, features[24])'],
+    en: ['4. JCUKEN physics & 2-edit search', 'Edit-1 plus physical Edit-2 (swap+del1, fat+adj) across a 115K frequency lexicon using staggered key geometry [0.0, 0.35, 0.85].', 'score = dot(weights, features[24])'],
   },
   neural: {
     ru: ['5. INT8 SwiGLU + RoPE трансформеры', 'RuCore v3 (3.55M, val_bpc 1.75), RuPhrase v3 (42K с ё) и EnCore v1 работают без PyTorch и Node.js на AVX2 / WebAssembly.', 'matvec_i8_avx2(h, W_cand[k]) -> log_prob(cand | context)'],
     en: ['5. INT8 SwiGLU + RoPE transformers', 'RuCore v3 (3.55M, val_bpc 1.75), RuPhrase v3 (42K with yo) and EnCore v1 run without PyTorch or Node.js on AVX2 / WebAssembly.', 'matvec_i8_avx2(h, W_cand[k]) -> log_prob(cand | context)'],
   },
   context: {
-    ru: ['6. Контекст и Enter Guard', 'Даже словарные слова проверяются по смыслу: всё/все, -тся/-ться, одеть/надеть. Перед Enter 4 КБ RuGuard удерживает секреты и грубость.', 'Enter -> RuGuard(4KB) >= 0.81 || secret ? HOLD : SEND'],
-    en: ['6. Context & Enter Guard', 'Dictionary-valid pairs are disambiguated in context: всё/все, -тся/-ться, одеть/надеть. Before Enter, 4 KB RuGuard intercepts leaked secrets.', 'Enter -> RuGuard(4KB) >= 0.81 || secret ? HOLD : SEND'],
+    ru: ['6. Контекст и Enter Guard', 'Даже словарные слова проверяются по смыслу: всё/все, -тся/-ться, одеть/надеть. RuGuard проверяет тон сообщения. Отдельные правила распознают секреты.', 'Enter -> RuGuard(512 KiB) >= threshold || secret ? HOLD : SEND'],
+    en: ['6. Context & Enter Guard', 'Dictionary-valid pairs are disambiguated in context: всё/все, -тся/-ться, одеть/надеть. RuGuard checks the tone. Separate rules detect secrets.', 'Enter -> RuGuard(512 KiB) >= threshold || secret ? HOLD : SEND'],
   },
 };
 
@@ -352,15 +352,15 @@ export function runDuels(eng) {
   if (el) el.textContent = `${(performance.now() - t0).toFixed(1)} ms`;
 }
 
-// Audited v1.3 mega_bench_v5 scores (excluding verified dataset ground-truth typos)
+// Verified v1.4 Windows x64 benchmarks (bench_quality.py, bench_double.py, bench_vsyo.py, mega_bench_v5.py)
 const BENCH_ITEMS = [
-  { ru: 'Перестановка букв (200)', en: 'Letter transposition (200)', val: 99.5, txt: '99.5% / 100%', subRu: '199/200 recall · 0 реальных ошибок', subEn: '199/200 recall · 0 real errors', ok: true },
-  { ru: 'Одиночные опечатки (800)', en: 'Single-edit typos (800)', val: 96.4, txt: '96.4% / 97.3%', subRu: '771/800 recall · 97.3% precision', subEn: '771/800 recall · 97.3% precision', ok: true },
-  { ru: 'Все 1 000 опечаток (вкл. 2-edit)', en: 'All 1,000 typos (incl. 2-edit)', val: 95.3, txt: '95.3% / 96.4%', subRu: '953/1000 recall · 96.4% precision', subEn: '953/1000 recall · 96.4% precision', ok: true },
-  { ru: 'Двойные опечатки (200)', en: 'Double-edit typos (200)', val: 91.0, txt: '91.0% / 92.4%', subRu: '182/200 recall · 92.4% precision', subEn: '182/200 recall · 92.4% precision', ok: true },
-  { ru: 'Склеенные пробелы (300)', en: 'Merged spaces (300)', val: 90.7, txt: '90.7% / 93.8%', subRu: '272/300 recall · 93.8% precision', subEn: '272/300 recall · 93.8% precision', ok: true },
+  { ru: 'Опечатки (3 000 кейсов)', en: 'Typos (3,000 cases)', val: 95.43, txt: '95.4% / 97.2%', subRu: '2 863/3 000 recall · 97.15% precision · 84 неверных', subEn: '2,863/3,000 recall · 97.15% precision · 84 wrong', ok: true },
+  { ru: 'Пропуск буквы (600)', en: 'Missing letter (600)', val: 95.83, txt: '95.8% / 97.3%', subRu: '575/600 recall · 16 неверных', subEn: '575/600 recall · 16 wrong', ok: true },
+  { ru: 'Склеенные пробелы (800)', en: 'Missing space (800)', val: 95.00, txt: '95.0% / 97.2%', subRu: '760/800 recall · 97.19% precision', subEn: '760/800 recall · 97.19% precision', ok: true },
+  { ru: 'Сложные 2-edit, 8+ букв (1 600)', en: 'Hard nonadjacent 2-edit (1,600)', val: 80.25, txt: '80.3% / 88.0%', subRu: '1 284/1 600 (было 0.63%) · две соседние: 88.8% / 97.0%', subEn: '1,284/1,600 (was 0.63%) · two adj subs: 88.8% / 97.0%', ok: true },
   { ru: 'Грамматика -тся / -ться', en: '-тся / -ться grammar', val: 91.5, txt: '91.5% / 100%', subRu: '194/212 контекст. recall · 0 ложных правок', subEn: '194/212 contextual recall · 0 false edits', ok: true },
-  { ru: 'Раскладка EN → RU и чистый текст', en: 'EN → RU layout & clean text', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0/2904 ложных на чистом тексте и сленге', subEn: '250/250 EN→RU · 0/2904 false edits on clean text & slang', ok: true },
+  { ru: 'Контекст «всё / все» и Enter Guard', en: 'Context всё/все & Enter Guard', val: 80.4, txt: '72.0% · 80.4%', subRu: 'всё: 0/491 FP на мн.ч. · Guard: 80.4% recall / 0.00% FP', subEn: 'всё: 0/491 plural FP · Guard: 80.4% recall / 0.00% FP', ok: true },
+  { ru: 'Раскладка EN → RU и чистый текст', en: 'EN → RU layout & clean text', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0/2904 ложных · подсказки 1.2 мс', subEn: '250/250 EN→RU · 0/2904 false edits · 1.2 ms hints', ok: true },
 ];
 
 export function initBenchmarks() {

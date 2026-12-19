@@ -1,6 +1,6 @@
 //! Native Rust Russian Engine: 1.46M binary valid-hash lookup, Edit-Distance-1/2
 //! keyboard-physics typo fixer, contextual -тся/-ться, dual-scale RuCore+RuPhrase
-//! autocomplete, and 4KB INT8 Enter Guard.
+//! autocomplete, and INT8 Enter Guard.
 use std::collections::{HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
@@ -147,7 +147,8 @@ fn dl2(a: &[char], b: &[char]) -> u8 {
 
 pub struct RuGuard {
     pub dim: usize,
-    pub w: Vec<f32>,
+    pub w: Vec<i8>,
+    pub scale: f32,
     pub bias: f32,
     pub threshold: f32,
 }
@@ -159,9 +160,9 @@ impl RuGuard {
         let scale = f32::from_le_bytes(raw[8..12].try_into().ok()?);
         let bias = f32::from_le_bytes(raw[12..16].try_into().ok()?);
         let threshold = f32::from_le_bytes(raw[16..20].try_into().ok()?);
-        if raw.len() < 20 + dim { return None; }
-        let w = raw[20..20 + dim].iter().map(|&b| (b as i8 as f32) * scale).collect();
-        Some(Self { dim, w, bias, threshold })
+        if dim == 0 || raw.len() - 20 < dim { return None; }
+        let w = raw[20..20 + dim].iter().map(|&b| b as i8).collect();
+        Some(Self { dim, w, scale, bias, threshold })
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -196,8 +197,9 @@ impl RuGuard {
             }
         }
         if idxs.is_empty() { return 0.0; }
-        let mut z = self.bias;
-        for idx in idxs { z += self.w[idx]; }
+        // The arbitrary iteration order of HashSet must not affect a hold.
+        let sum: i32 = idxs.into_iter().map(|idx| self.w[idx] as i32).sum();
+        let z = self.bias + self.scale * sum as f32;
         1.0f32 / (1.0f32 + (-z.clamp(-20.0, 20.0)).exp())
     }
 }
@@ -435,41 +437,45 @@ impl RuEngine {
         for &ch in slice {
             if let Some(&tid) = self.core_c2i.get(&ch) { ids.push(tid); }
         }
-        let last = ids.len() - 1;
-        for (p, &tid) in ids.iter().enumerate() {
-            c.step_token(tid, p, p == last);
-        }
+        c.forward_prefix(&ids, true);
         ids.len()
     }
 
     pub fn core_score_candidates(&mut self, prefix_before: &str, words: &[String]) -> Vec<f32> {
         if self.core.is_none() { return vec![-99.0; words.len()]; }
         let base_pos = self.core_feed(prefix_before);
-        let base_logits = self.core.as_ref().unwrap().logits.clone();
-        let vs = base_logits.len();
-        let mut lsm = vec![0.0f32; vs];
-        let mut out = Vec::with_capacity(words.len());
-        let max_seq = self.core.as_ref().unwrap().max_seq;
+        let core = self.core.as_mut().unwrap();
+        let limit = core.max_seq.saturating_sub(base_pos + 1);
+        let mut scores = vec![-99.0; words.len()];
+        let mut order: Vec<_> = (0..words.len()).collect();
+        order.sort_unstable_by_key(|&i| &words[i]);
 
-        for w in words {
-            let nw = norm_ru(w);
-            let mut pos = base_pos;
-            let mut cur_logits = base_logits.clone();
-            let mut total_lp = 0.0f32;
-            let mut ok = true;
-            for ch in nw.chars().chain(std::iter::once(' ')) {
-                let Some(&tid) = self.core_c2i.get(&ch) else { ok = false; break; };
-                log_softmax(&cur_logits, &mut lsm);
-                total_lp += lsm[tid];
-                let c = self.core.as_mut().unwrap();
-                c.step_token(tid, pos, true);
-                cur_logits.copy_from_slice(&c.logits);
-                pos += 1;
-                if pos >= max_seq - 1 { break; }
+        // Lexicographic neighbours share a path through the character model.
+        // Keep its log-probabilities until the branch point. The KV cache is
+        // causal, so a sibling can overwrite the suffix without restoring it.
+        let mut path = Vec::new();
+        let mut lp = vec![0.0];
+        let mut dist = vec![vec![0.0; core.logits.len()]];
+        log_softmax(&core.logits, &mut dist[0]);
+        for i in order {
+            let nw = norm_ru(&words[i]);
+            let Some(ids) = nw.chars().take(limit).map(|ch| self.core_c2i.get(&ch).copied())
+                .collect::<Option<Vec<_>>>() else { continue; };
+            let common = path.iter().zip(&ids).take_while(|(a,b)| a == b).count();
+            lp.truncate(common + 1);
+            for (j, &tid) in ids.iter().enumerate().skip(common) {
+                lp.push(lp[j] + dist[j][tid]);
+                core.step_token(tid, base_pos + j, true);
+                if dist.len() == j + 1 { dist.push(vec![0.0; core.logits.len()]); }
+                log_softmax(&core.logits, &mut dist[j + 1]);
             }
-            out.push(if ok { total_lp } else { -99.0 });
+            scores[i] = lp[ids.len()];
+            if ids.len() < limit {
+                scores[i] += dist[ids.len()][self.core_c2i[&' ']];
+            }
+            path = ids;
         }
-        out
+        scores
     }
 
     fn phrase_tokenize(&self, text: &str) -> Vec<usize> {
@@ -517,10 +523,7 @@ impl RuEngine {
         if self.phrase.is_none() { return 0; }
         let ids = self.phrase_tokenize(text);
         let p = self.phrase.as_mut().unwrap();
-        let last = ids.len() - 1;
-        for (pos, &tid) in ids.iter().enumerate() {
-            p.step_token(tid, pos, compute_head && pos == last);
-        }
+        p.forward_prefix(&ids, compute_head);
         ids.len()
     }
 
@@ -687,24 +690,27 @@ impl RuEngine {
             let branch_k = if depth == 0 { 3 } else if depth <= 2 { 2 } else { 1 };
             let mut cands: Vec<(usize, f32)> = (1..33.min(lsm.len())).map(|i| (i, lsm[i])).collect();
             cands.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            let snap = if branch_k > 1 { Some(eng.core.as_ref().unwrap().snap_pos(pos)) } else { None };
+
             for &(tid, clp) in cands.iter().take(branch_k) {
                 let ch = eng.core_i2c[tid];
                 let mut nw = String::with_capacity(cur_w.len() + 2);
                 nw.push_str(cur_w); nw.push(ch);
                 if !eng.valid_prefixes.contains(&fnv64(&nw)) && !eng.dict_words.contains(&fnv64(&nw)) { continue; }
                 let nlp = lp + clp;
-                if nlp < -2.4 { continue; }
+                // No descendant can reach p_end >= 0.42 if its prefix cannot.
+                if nlp < 0.42_f32.ln() { continue; }
                 let c = eng.core.as_mut().unwrap();
                 c.step_token(tid, pos, true);
                 let next_logits = c.logits.clone();
                 let mut nsuf = String::with_capacity(suf.len() + 2);
                 nsuf.push_str(suf); nsuf.push(ch);
                 dfs(eng, &nw, &nsuf, nlp, pos + 1, &next_logits, depth + 1, max_seq, best_suf, best_score, best_prob);
-                if let Some(ref sp) = snap { eng.core.as_mut().unwrap().restore_pos(pos, sp); }
+
             }
         }
-        dfs(self, wlow, "", 0.0, base_pos, &root_logits, 0, max_seq, &mut best_suf, &mut best_score, &mut best_prob);
+        if !wlow.is_empty() {
+            dfs(self, wlow, "", 0.0, base_pos, &root_logits, 0, max_seq, &mut best_suf, &mut best_score, &mut best_prob);
+        }
         (best_suf, best_prob, top3)
     }
 
@@ -823,7 +829,7 @@ impl RuEngine {
                     let fa = self.raw_freq(&a);
                     let fb = self.raw_freq(&b);
                     let ok_pair = if i <= 2 || (n - i) <= 2 {
-                        fa >= 80 && fb >= 80
+                        fa >= 10 && fb >= 10
                     } else if i >= 4 && (n - i) >= 4 {
                         fa.max(fb) >= 10
                     } else {
@@ -970,7 +976,7 @@ impl RuEngine {
                     }
                 }
                 // Long-word swap + 1-insert rescue against all 1.46M valid forms (e.g. прибатлиская -> прибалтийская)
-                if chars.len() >= 9 {
+                if chars.len() >= 7 {
                     let swc: Vec<char> = sw.chars().collect();
                     let mut ins = String::with_capacity(sw.len() + 2);
                     for j in 0..=swc.len() {
@@ -1023,6 +1029,76 @@ impl RuEngine {
                         let fr = self.freq_of(&tmp);
                         add(tmp.clone(), (fr as f32) * 1.6, fr, 0.52);
                     }
+                }
+            }
+        }
+        // A missing letter in the input means the observed word is a deletion
+        // key of the target. Undo one omission or substitution, then reuse the
+        // existing one-deletion index. No second index or quadratic alphabet scan.
+        if (6..=24).contains(&chars.len()) {
+            let n = chars.len();
+            let min_freq = if n == 6 { 6 } else { 3 };
+            let mut probe = String::with_capacity((n+1)*2);
+            for i in 0..=n {
+                for &ch in &RU_ALPHA {
+                    probe.clear();
+                    probe.extend(&chars[..i]);
+                    probe.push(ch);
+                    probe.extend(&chars[i..]);
+                    if let Some(hits) = self.del1.get(&fnv64(&probe)) {
+                        for &id in hits {
+                            let w = &self.words[id as usize];
+                            let f = self.raw_freq(w);
+                            if f >= min_freq && self.is_valid(w) {
+                                add(w.clone(), f as f32, f, 0.38);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // After reversing one physical-key error, try a missing letter,
+            // another neighbouring key, or a transposition at any position.
+            let mut buf = chars.to_vec();
+            for i in 0..n {
+                let Some(keys) = self.adj.get(&chars[i]) else { continue; };
+                for &key in keys {
+                    buf[i] = key;
+                    probe.clear();
+                    probe.extend(&buf);
+                    if let Some(hits) = self.del1.get(&fnv64(&probe)) {
+                        for &id in hits {
+                            let w = &self.words[id as usize];
+                            let f = self.raw_freq(w);
+                            if f >= min_freq && self.is_valid(w) {
+                                add(w.clone(), f as f32, f, 0.44);
+                            }
+                        }
+                    }
+                    let mut consider = |v: &[char], eb: f32| {
+                        probe.clear();
+                        probe.extend(v);
+                        let f = self.raw_freq(&probe);
+                        if f >= min_freq && self.is_valid(&probe) {
+                            add(probe.clone(), f as f32, f, eb);
+                        }
+                    };
+                    for j in i+1..n {
+                        if let Some(keys2) = self.adj.get(&chars[j]) {
+                            for &key2 in keys2 {
+                                buf[j] = key2;
+                                consider(&buf, 0.46);
+                            }
+                            buf[j] = chars[j];
+                        }
+                    }
+                    for j in 0..n-1 {
+                        if buf[j] == buf[j+1] { continue; }
+                        buf.swap(j, j+1);
+                        consider(&buf, 0.52);
+                        buf.swap(j, j+1);
+                    }
+                    buf[i] = chars[i];
                 }
             }
         }
@@ -1131,7 +1207,7 @@ impl RuEngine {
     }
 
     fn check_eyo(&mut self, prefix_before: &str, raw_low: &str) -> Option<(String, i32)> {
-        if !self.eyo_enabled || raw_low.contains('ё') { return None; }
+        if !self.eyo_enabled || raw_low == "все" || raw_low.contains('ё') { return None; }
         let h = fnv64(raw_low);
         if let Some(yo) = self.eyo_safe.get(&h) {
             return Some((yo.clone(), 99));
@@ -1145,8 +1221,7 @@ impl RuEngine {
             let hv = p.final_norm_into_h().to_vec();
             let le = p.tok.dot_row_f32(tid_e, &hv);
             let lyo = p.tok.dot_row_f32(tid_yo, &hv);
-            // Compensate for the -1.15 internet e-for-ё prior on 'всё' vs 'все' (precision-first to protect plural 'все')
-            let thr = if raw_low == "все" { -0.50 } else { 0.8 };
+            let thr = 0.8;
             let margin = lyo - le;
             if margin >= thr {
                 let conf = (100.0f32 / (1.0 + (-(margin - thr + 1.5)).exp())).round().min(99.0) as i32;
@@ -1198,9 +1273,16 @@ impl RuEngine {
             if let Some(res) = self.check_eyo(prefix_before, &raw_low) { return Some(res); }
             return None;
         }
-        if clen < 4 { return None; }
-        let cands = self.collect_candidates(&low);
-        if cands.is_empty() { return None; }
+        let ranked = self.rank_typos(prefix_before, &low);
+        crate::rank::choose(&ranked)
+    }
+
+    fn rank_typos(&mut self, prefix_before: &str, low: &str) -> Vec<crate::rank::Candidate> {
+        use crate::rank::Candidate;
+        let clen = low.chars().count();
+        if !(4..=32).contains(&clen) || !is_ru_word(low) { return Vec::new(); }
+        let cands = self.collect_candidates(low);
+        if cands.is_empty() { return Vec::new(); }
 
         let best_single_eb = cands.iter().filter(|(k, _)| !k.contains(' ')).map(|(_, v)| v.2).fold(-9.0f32, f32::max);
         let best_d1_real_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
@@ -1231,7 +1313,7 @@ impl RuEngine {
             let rfb = if b.0.contains(' ') { b.2 } else { self.raw_freq(&b.0) };
             let ka = a.3 * 3.0 + if rfa == 0 { -1.2 } else { (rfa as f32).ln() };
             let kb = b.3 * 3.0 + if rfb == 0 { -1.2 } else { (rfb as f32).ln() };
-            kb.partial_cmp(&ka).unwrap_or(std::cmp::Ordering::Equal)
+            kb.total_cmp(&ka).then_with(|| a.0.cmp(&b.0))
         });
         pool.truncate(10);
 
@@ -1245,61 +1327,37 @@ impl RuEngine {
         };
 
         let solo_ok = |w: &str, rfr: u32, fr: u32, eb: f32| -> bool {
-            if eb < 0.70 { return clen >= 5 && rfr >= d2_min_rfr(eb); }
+            if eb < 0.70 {
+                if clen == 6 && w.chars().count() > clen && eb >= 0.35 { return rfr >= 6; }
+                return clen >= 5 && rfr >= d2_min_rfr(eb);
+            }
             if clen == 4 && w.chars().count() <= 3 && eb < 2.2 { return rfr >= 1500; }
             let min_solo = if eb >= 0.9 && clen >= 5 { 5 } else { 25 };
             fr >= min_solo
         };
 
-        if pool.len() == 1 {
-            let rfr = self.raw_freq(&pool[0].0);
-            return if solo_ok(&pool[0].0, rfr, pool[0].2, pool[0].3) { Some((pool[0].0.clone(), 99)) } else { None };
+        pool.retain(|(w, _, fr, eb)| solo_ok(w, self.raw_freq(w), *fr, *eb));
+        if pool.len() <= 1 {
+            return pool.into_iter().map(|(word, _, _, edit)| Candidate {
+                word, edit, core: 0.0, phrase: 0.0, probability: 1.0,
+            }).collect();
         }
 
         let words: Vec<String> = pool.iter().map(|x| x.0.clone()).collect();
         let lm_s = self.core_score_candidates(prefix_before, &words);
-        let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &words);
-        let mut scored: Vec<(String, f32, u32, f32)> = Vec::new();
-        for (i, (w, _sc, fr, eb)) in pool.into_iter().enumerate() {
-            let rfr = self.raw_freq(&w);
-            if clen == 4 && w.chars().count() <= 3 && eb < 2.2 && rfr < 1500 { continue; }
-            if eb < 0.70 && rfr < d2_min_rfr(eb) { continue; }
-            let min_fr = if eb >= 1.2 && clen >= 5 { 5 } else { 20 };
-            if fr < min_fr { continue; }
-            let sw = if !ph_s.is_empty() && !w.contains(' ') { 0.30 * ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
-            let space_comp = if w.contains(' ') { 2.15 } else { 0.0 };
-            let freq_term = if rfr == 0 && !w.contains(' ') {
-                if eb >= 2.2 { -0.15 } else if eb >= 1.2 { -0.40 } else { -0.95 }
-            } else {
-                0.07 * (fr.max(1) as f32).ln()
-            };
-            let total = lm_s[i] + space_comp + sw + eb + freq_term;
-            scored.push((w, total, fr, eb));
+        let heads: Vec<_> = words.iter().map(|w| w.split_once(' ').map_or(w.as_str(), |x| x.0).to_owned()).collect();
+        let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &heads);
+        let mut ranked = Vec::with_capacity(words.len());
+        for (i, (word, _, _, edit)) in pool.into_iter().enumerate() {
+            let phrase = ph_s.get(&heads[i]).copied().unwrap_or(ph_unk);
+            let core = lm_s[i];
+            let row = crate::rank::features(self, low, &word, edit, core, phrase);
+            #[cfg(test)]
+            crate::rank::trace(&word, &row);
+            ranked.push(Candidate { word, edit, core, phrase, probability: crate::rank::score(&row) });
         }
-        if scored.is_empty() { return None; }
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        if scored.len() == 1 {
-            let rfr = self.raw_freq(&scored[0].0);
-            return if solo_ok(&scored[0].0, rfr, scored[0].2, scored[0].3) { Some((scored[0].0.clone(), 99)) } else { None };
-        }
-        let m = scored[0].1;
-        let exps: Vec<f32> = scored.iter().map(|x| (x.1 - m).max(-20.0).exp()).collect();
-        let sum_e: f32 = exps.iter().sum();
-        let post = exps[0] / sum_e;
-        let ratio = exps[0] / exps[1].max(1e-9);
-        let top_eb = scored[0].3;
-        if top_eb < 0.35 {
-            if post >= 0.72 && self.raw_freq(&scored[0].0) >= d2_min_rfr(top_eb) {
-                return Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32));
-            }
-            return None;
-        }
-        let d1_vs_d2 = top_eb >= 1.35 && scored[1].3 < 0.70 && post >= 0.46;
-        if post >= 0.58 || (post >= 0.45 && ratio >= 1.55) || d1_vs_d2 {
-            Some((scored[0].0.clone(), (post * 100.0).round().min(99.0) as i32))
-        } else {
-            None
-        }
+        crate::rank::normalize(&mut ranked);
+        ranked
     }
 
     #[allow(dead_code)]
@@ -1390,6 +1448,9 @@ impl RuEngine {
                         winner, margin, twin, lm_s[1], p1, pr1, low, lm_s[0], p0, 1.0 - pr1);
                 }
             }
+            if raw_low == "все" {
+                return r#"{"kind":"context","winner":"все","cands":[]}"#.to_string();
+            }
             if let Some(yo) = self.eyo_ctx.get(&fnv64(&raw_low)).cloned() {
                 if self.phrase.is_some() && !prefix_before.trim().is_empty() {
                     if let (Some(&te), Some(&ty)) = (self.phrase_w2i.get(&fnv64(&raw_low)), self.phrase_w2i.get(&fnv64(&yo))) {
@@ -1398,7 +1459,7 @@ impl RuEngine {
                             let hv = p.final_norm_into_h().to_vec();
                             let le = p.tok.dot_row_f32(te, &hv);
                             let lyo = p.tok.dot_row_f32(ty, &hv);
-                            let thr = if raw_low == "все" { -0.50 } else { 0.8 };
+                            let thr = 0.8;
                             let margin = lyo - le;
                             let pr_yo = 1.0 / (1.0 + (-(margin - thr)).exp());
                             let winner = if margin >= thr { &yo } else { &raw_low };
@@ -1410,33 +1471,44 @@ impl RuEngine {
             }
             return format!("{{\"kind\":\"valid\",\"winner\":\"{}\",\"cands\":[]}}", word);
         }
-        let cands = self.collect_candidates(&low);
-        if cands.is_empty() { return "{\"kind\":\"none\",\"cands\":[]}".to_string(); }
-        let best_eb = cands.values().map(|v| v.2).fold(-9.0f32, f32::max);
-        let best_d1 = cands.iter().filter(|(_, v)| v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
-        let drop_d2 = best_eb >= 1.4 || (best_eb >= 0.90 && best_d1 >= 10);
-        let mut pool: Vec<(String, f32, u32, f32)> = cands.into_iter().filter(|(_, v)| !(drop_d2 && v.2 < 0.35)).map(|(k, (sc, fr, eb))| (k, sc, fr, eb)).collect();
-        pool.sort_by(|a, b| (b.3 * 3.0 + (b.2.max(1) as f32).ln()).partial_cmp(&(a.3 * 3.0 + (a.2.max(1) as f32).ln())).unwrap_or(std::cmp::Ordering::Equal));
-        pool.truncate(5);
-        let ws: Vec<String> = pool.iter().map(|x| x.0.clone()).collect();
-        let lm_s = self.core_score_candidates(prefix_before, &ws);
-        let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &ws);
-        let mut rows: Vec<(String, f32, f32, f32, f32)> = Vec::new();
-        for (i, (w, _sc, fr, eb)) in pool.into_iter().enumerate() {
-            let pval = if !ph_s.is_empty() && !w.contains(' ') { ph_s.get(&w).copied().unwrap_or(ph_unk) } else { 0.0 };
-            let tot = lm_s[i] + 0.20 * pval + eb + 0.10 * (fr.max(1) as f32).ln();
-            rows.push((w, eb, lm_s[i], pval, tot));
+        let rows = self.rank_typos(prefix_before, &low);
+        if rows.is_empty() { return r#"{"kind":"none","cands":[]}"#.to_string(); }
+        let winner = crate::rank::choose(&rows).map_or(low, |(w, _)| w);
+        let items: Vec<_> = rows.iter().map(|r| format!(
+            r#"{{"w":"{}","eb":{:.2},"core":{:.2},"phr":{:.2},"prob":{:.3}}}"#,
+            r.word, r.edit, r.core, r.phrase, r.probability
+        )).collect();
+        format!(r#"{{"kind":"typo","winner":"{}","cands":[{}]}}"#, winner, items.join(","))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shared_prefix_matches_separate_scoring() {
+        let mut engine = RuEngine::empty();
+        let data = std::fs::read("../../engine/ru_core_nat.bin").unwrap();
+        engine.load_core_bytes(&data);
+        assert!(engine.core.is_some());
+        let words = ["полезно", "полезный", "по", "полет", "по делу", "полезно"].map(String::from);
+        for prefix in ["", "это ", "это очень ", "это ", "почему "] {
+            let scores = engine.core_score_candidates(prefix, &words);
+            for (i, w) in words.iter().enumerate() {
+                let mut fresh = RuEngine::empty();
+                fresh.load_core_bytes(&data);
+                let reference = fresh.core_score_candidates(prefix, std::slice::from_ref(w));
+                assert_eq!(scores[i], reference[0]);
+            }
         }
-        rows.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap_or(std::cmp::Ordering::Equal));
-        let m = rows[0].4;
-        let exps: Vec<f32> = rows.iter().map(|r| (r.4 - m).max(-20.0).exp()).collect();
-        let se: f32 = exps.iter().sum();
-        let mut cj = String::from("[");
-        for (i, r) in rows.iter().enumerate() {
-            if i > 0 { cj.push(','); }
-            cj.push_str(&format!("{{\"w\":\"{}\",\"eb\":{:.2},\"core\":{:.2},\"phr\":{:.2},\"prob\":{:.3}}}", r.0, r.1, r.2, r.3, exps[i] / se));
+    }
+
+    #[test]
+    fn new_edit_families() {
+        let mut engine = RuEngine::empty();
+        engine.load_dict_bytes(&std::fs::read("../../engine/ru_dict_nat.bin").unwrap());
+        for typo in ["пргрмма", "ппогрмма", "ппогрсмма", "прогарммс"] {
+            assert!(engine.collect_candidates(typo).contains_key("программа"), "{typo}");
         }
-        cj.push(']');
-        format!("{{\"kind\":\"typo\",\"winner\":\"{}\",\"cands\":{}}}", rows[0].0, cj)
     }
 }

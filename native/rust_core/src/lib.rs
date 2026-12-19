@@ -1,3 +1,5 @@
+mod vsyo;
+mod rank;
 mod en_fixer;
 mod fixer;
 mod transformer;
@@ -100,6 +102,11 @@ pub extern "C" fn ms_guard_threshold(eng: *const RuEngine) -> f32 {
     if eng.is_null() { return 0.90; }
     let e = unsafe { &*eng };
     e.guard.as_ref().map_or(0.90, |g| g.threshold)
+}
+
+#[no_mangle]
+pub extern "C" fn ms_vsyo(prefix: *const c_char, word: *const c_char) -> i32 {
+    crate::vsyo::confidence(read_str(prefix), read_str(word))
 }
 
 #[no_mangle]

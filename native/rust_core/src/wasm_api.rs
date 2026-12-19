@@ -93,6 +93,11 @@ pub extern "C" fn wasm_ru_freq(ptr: *const u8, len: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn wasm_vsyo(p: *const u8, pn: usize, w: *const u8, wn: usize) -> i32 {
+    crate::vsyo::confidence(str_from(p, pn), str_from(w, wn))
+}
+
+#[no_mangle]
 pub extern "C" fn wasm_ru_find_fix(p_ptr: *const u8, p_len: usize, w_ptr: *const u8, w_len: usize) -> u32 {
     let pref = str_from(p_ptr, p_len);
     let word = str_from(w_ptr, w_len);
