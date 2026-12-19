@@ -448,9 +448,19 @@ class NativeRussianEngine:
         return {'swallow': False, 'accepted': ''}
 
     @_serialized
-    def on_enter(self) -> dict:
+    def revert_line(self, new_word: str, old_word: str) -> None:
+        self._last_word_fix = None
+        suf = new_word + ' '
+        if self.line.endswith(suf):
+            self.line = (self.line[:-len(suf)] + old_word + ' ')[-128:]
+
+    @_serialized
+    def on_enter(self, guard_enabled: bool = True) -> dict:
         self.offering = False
         self.suggestion = ''
+        if not guard_enabled:
+            self.reset()
+            return {'swallow': False, 'holding': False}
         now = time.monotonic()
         reason = None
         if SECRET_RE.search(self.line):
@@ -575,9 +585,12 @@ class NativeEnglishEngine:
         return {'swallow': False, 'accepted': ''}
 
     @_serialized
-    def on_enter(self) -> dict:
+    def on_enter(self, guard_enabled: bool = True) -> dict:
         self.offering = False
         self.suggestion = ''
+        if not guard_enabled:
+            self.reset()
+            return {'swallow': False, 'holding': False}
         now = time.monotonic()
         if SECRET_RE.search(self.line):
             if self.hold_until > now and self.hold_line == self.line:

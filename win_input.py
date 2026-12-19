@@ -6,8 +6,11 @@ user32 = ctypes.WinDLL('user32', use_last_error=True)
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
 WH_KEYBOARD_LL = 13
+WH_MOUSE_LL = 14
 WM_KEYDOWN = 0x0100
 WM_SYSKEYDOWN = 0x0104
+WM_LBUTTONDOWN = 0x0201
+WM_RBUTTONDOWN = 0x0204
 LLKHF_INJECTED = 0x00000010
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
@@ -96,6 +99,14 @@ def is_down(vk: int) -> bool:
 
 def get_foreground_hwnd() -> int:
     return int(user32.GetForegroundWindow() or 0)
+
+
+def get_window_title(hwnd: int) -> str:
+    if not hwnd:
+        return ''
+    buf = ctypes.create_unicode_buffer(256)
+    n = user32.GetWindowTextW(hwnd, buf, 256)
+    return buf.value[:n] if n > 0 else ''
 
 
 def vk_to_char(vk: int, scan: int) -> str:
@@ -221,10 +232,15 @@ def send_text(text: str) -> None:
 
 
 class KeyboardHook:
-    def __init__(self, on_keydown):
+    def __init__(self, on_keydown, on_mouse_click=None, on_injected_nav=None, on_error=None):
         self._on_keydown = on_keydown
+        self._on_mouse_click = on_mouse_click
+        self._on_injected_nav = on_injected_nav
+        self._on_error = on_error
         self._hook = None
+        self._mouse_hook = None
         self._proc = None
+        self._mouse_proc = None
         self._thread_id = None
         self._thread = None
 
@@ -242,16 +258,35 @@ class KeyboardHook:
         def low_level(nCode, wParam, lParam):
             if nCode == 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-                if kb.dwExtraInfo != MSKB_EXTRA_INFO and not (kb.flags & LLKHF_INJECTED):
+                if kb.dwExtraInfo != MSKB_EXTRA_INFO:
+                    if not (kb.flags & LLKHF_INJECTED):
+                        try:
+                            if self._on_keydown(kb.vkCode, kb.scanCode):
+                                return 1
+                        except Exception as exc:
+                            if self._on_error:
+                                self._on_error(exc)
+                    elif self._on_injected_nav and (kb.vkCode == VK_RETURN or kb.vkCode in NAV_VKS):
+                        try:
+                            self._on_injected_nav(kb.vkCode)
+                        except Exception:
+                            pass
+            return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
+
+        def mouse_low_level(nCode, wParam, lParam):
+            if nCode == 0 and wParam in (WM_LBUTTONDOWN, WM_RBUTTONDOWN):
+                if self._on_mouse_click:
                     try:
-                        if self._on_keydown(kb.vkCode, kb.scanCode):
-                            return 1
+                        self._on_mouse_click()
                     except Exception:
                         pass
-            return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
+            return user32.CallNextHookEx(self._mouse_hook, nCode, wParam, lParam)
 
         self._proc = HOOKPROC(low_level)
         self._hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0)
+        if self._on_mouse_click:
+            self._mouse_proc = HOOKPROC(mouse_low_level)
+            self._mouse_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, self._mouse_proc, None, 0)
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
@@ -259,3 +294,6 @@ class KeyboardHook:
         if self._hook:
             user32.UnhookWindowsHookEx(self._hook)
             self._hook = None
+        if self._mouse_hook:
+            user32.UnhookWindowsHookEx(self._mouse_hook)
+            self._mouse_hook = None

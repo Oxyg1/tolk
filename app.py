@@ -33,6 +33,7 @@ from win_input import (
     VK_TAB,
     get_clipboard_text,
     get_foreground_hwnd,
+    get_window_title,
     is_down,
     send_backspaces,
     send_chord,
@@ -147,10 +148,16 @@ class MakesSenseApp:
         self.settings_ui = SettingsWindow(self)
         self.hud = FloatingHUD(on_open_settings=self.settings_ui.open, flag_path=FLAG_PATH)
         self.hud.apply_style(self.cfg['hud'], self.cfg.get('hud_position', 'caret'), self.cfg.get('hud_alpha', 0.95))
-        self.hook = KeyboardHook(self._on_keydown)
+        self.hook = KeyboardHook(
+            self._on_keydown,
+            on_mouse_click=self._reset_context,
+            on_injected_nav=lambda _vk: self._reset_context(),
+            on_error=lambda e: self._record(f'HOOK_ERR: {e}'),
+        )
         self._tray = None
         self._running = True
         self._last_hwnd = 0
+        self._last_title = ''
         self._last_type_ts = 0.0
         self._pause_checked = True
         self._offering = False
@@ -158,6 +165,8 @@ class MakesSenseApp:
         self._lang = 'en'
         self._raw_token = ''
         self._last_fix = None
+        self._ctx_gen = 0
+        self._pending_timers: list[threading.Timer] = []
         self._revert_counts: dict[str, int] = {}
 
     def _record(self, msg: str) -> None:
@@ -231,7 +240,24 @@ class MakesSenseApp:
         self._reset_context()
         self._record('RESET_CONTEXT')
 
+    def _schedule(self, delay: float, fn, *args) -> None:
+        gen = self._ctx_gen
+
+        def runner() -> None:
+            if gen != self._ctx_gen:
+                return
+            fn(*args)
+
+        t = threading.Timer(delay, runner)
+        self._pending_timers = [x for x in self._pending_timers if x.is_alive()]
+        self._pending_timers.append(t)
+        t.start()
+
     def _reset_context(self) -> None:
+        self._ctx_gen += 1
+        for t in self._pending_timers:
+            t.cancel()
+        self._pending_timers.clear()
         self._offering = False
         self._holding = False
         self._pause_checked = True
@@ -271,8 +297,13 @@ class MakesSenseApp:
             return False
 
         hwnd = get_foreground_hwnd()
-        if hwnd != self._last_hwnd:
+        title = get_window_title(hwnd)
+        now_ts = time.monotonic()
+        if hwnd != self._last_hwnd or title != self._last_title:
             self._last_hwnd = hwnd
+            self._last_title = title
+            self._reset_context()
+        elif self._last_type_ts and (now_ts - self._last_type_ts) > 15.0:
             self._reset_context()
 
         if self.cfg.get('app_guard', True):
@@ -296,24 +327,21 @@ class MakesSenseApp:
                 self.stats['completed'] += 1
                 self._record(f'TAB ({self._lang}): +{suffix!r}')
                 self._last_fix = None
-                threading.Timer(0.008, lambda: send_text(suffix)).start()
+                self._schedule(0.008, send_text, suffix)
                 self.hud.hide()
                 return True
             return False
 
         if vk == VK_RETURN:
+            guard_on = bool(self.cfg.get('guard', True)) and not shift
             if self._lang == 'ru':
-                res = self.ru.on_enter() if not shift else {'swallow': False, 'holding': False}
-                if shift:
-                    self.ru.reset()
+                res = self.ru.on_enter(guard_enabled=guard_on)
             else:
-                res = self.en.on_enter() if not shift else {'swallow': False, 'holding': False}
-                if shift:
-                    self.en.reset()
-            self._offering = False
-            self._holding = res.get('holding', False)
-            self._pause_checked = True
-            if self.cfg['guard'] and res.get('swallow'):
+                res = self.en.on_enter(guard_enabled=guard_on)
+            if guard_on and res.get('swallow'):
+                self._offering = False
+                self._holding = True
+                self._pause_checked = True
                 reason = res.get('holdReason') or 'secret'
                 self.stats['guarded'] += 1
                 self._record(f'GUARD ({self._lang}): {reason}')
@@ -321,7 +349,8 @@ class MakesSenseApp:
                 self.rgb.pulse_guard(hold_s)
                 self.hud.show_event('hold', f'HELD ({reason})', f'Нажми Enter ещё раз за {hold_s:.1f} сек, чтобы отправить', ttl_ms=int(hold_s * 1000) + 200)
                 return True
-            self.hud.hide()
+            # Message was sent (or newline added): wipe EVERY piece of typing state and cancel pending fix timers!
+            self._reset_context()
             return False
 
         if vk == VK_BACK:
@@ -336,7 +365,7 @@ class MakesSenseApp:
                     if self._revert_counts[key] >= 2:
                         self.ru.learn_word(old_w)
                         learned = True
-                threading.Timer(0.008, self._revert_fix, args=(old_w, new_w, is_layout, learned)).start()
+                self._schedule(0.008, self._revert_fix, old_w, new_w, is_layout, learned)
                 return True
             self._last_fix = None
             self._raw_token = self._raw_token[:-1]
@@ -376,7 +405,7 @@ class MakesSenseApp:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.ru.line = (self.ru.line + new_w + ' ')[-128:]
-                    threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
                     return True
             elif self.cfg.get('layout_switch', True) and self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
                 sw = self.layout.check_ru_to_en_priority(tok_space)
@@ -384,7 +413,7 @@ class MakesSenseApp:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.en.reset()
-                    threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
                     return True
         elif ch == ' ':
             self._raw_token = ''
@@ -427,7 +456,7 @@ class MakesSenseApp:
         fix = res.get('fix')
         if self.cfg['autofix'] and fix and ch == ' ':
             old_w, new_w = fix['oldWord'], fix['newWord']
-            threading.Timer(0.004, self._apply_fix, args=(old_w, new_w, fix.get('conf', 99))).start()
+            self._schedule(0.004, self._apply_fix, old_w, new_w, fix.get('conf', 99))
             return True
 
         # Check RU -> EN Layout Switcher ONLY AFTER Russian typo fixer found NO Russian fix!
@@ -439,7 +468,7 @@ class MakesSenseApp:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.en.reset()
-                    threading.Timer(0.004, self._apply_layout_switch, args=(old_w, new_w, tlang)).start()
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
                     return True
         return False
 
@@ -504,6 +533,8 @@ class MakesSenseApp:
 
     def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False, learned: bool = False) -> None:
         self._record(f'REVERT: {new_word} -> {old_word}')
+        if not is_layout:
+            self.ru.revert_line(new_word, old_word)
         send_backspaces(len(new_word) + 1)
         send_text(old_word + ' ')
         sub = 'Слово добавлено в словарь' if learned else 'Возвращено (повторная отмена добавит в словарь)'
@@ -517,7 +548,7 @@ class MakesSenseApp:
             delay = max(0.15, self.cfg.get('pause_ms', 370) / 1000.0)
             if time.monotonic() - self._last_type_ts >= delay:
                 self._pause_checked = True
-                request = (self._last_type_ts, self._lang)
+                request = (self._last_type_ts, self._lang, self._ctx_gen)
                 if self._lang == 'ru':
                     if not self.cfg.get('ru_enabled', True):
                         continue
@@ -528,7 +559,7 @@ class MakesSenseApp:
                         continue
                     res = self.en.on_pause()
                     ctx = res.get('ctx', '')
-                if request != (self._last_type_ts, self._lang) or not self._pause_checked:
+                if request != (self._last_type_ts, self._lang, self._ctx_gen) or not self._pause_checked:
                     continue
                 self._offering = res.get('offering', False)
                 sug = res.get('suggestion', '')
