@@ -61,6 +61,36 @@ pub fn is_ru_word(s: &str) -> bool {
     cnt >= 2
 }
 
+pub fn jcuken_pos(ch: char) -> Option<(f32, f32)> {
+    const STAGGER: [f32; 3] = [0.0, 0.25, 0.75];
+    for (r, row) in YCUKEN.iter().enumerate() {
+        for (c, k) in row.chars().enumerate() {
+            if k == ch {
+                return Some((c as f32 + STAGGER[r], r as f32));
+            }
+        }
+    }
+    None
+}
+
+pub fn kb_dist(a: char, b: char) -> f32 {
+    if a == b { return 0.0; }
+    match (jcuken_pos(a), jcuken_pos(b)) {
+        (Some((x1, y1)), Some((x2, y2))) => ((x1 - x2).powi(2) + (y1 - y2).powi(2)).sqrt(),
+        _ => 4.0,
+    }
+}
+
+pub fn is_phonetic_pair(a: char, b: char) -> bool {
+    matches!(
+        (a, b),
+        ('ф', 'в') | ('в', 'ф') | ('б', 'п') | ('п', 'б')
+        | ('д', 'т') | ('т', 'д') | ('г', 'к') | ('к', 'г')
+        | ('з', 'с') | ('с', 'з') | ('ж', 'ш') | ('ш', 'ж')
+        | ('о', 'а') | ('а', 'о') | ('е', 'и') | ('и', 'е')
+    )
+}
+
 fn build_adj() -> HashMap<char, Vec<char>> {
     let mut pos: Vec<(char, i32, i32)> = Vec::new();
     for (r, row) in YCUKEN.iter().enumerate() {
@@ -238,6 +268,8 @@ pub struct RuEngine {
     pub phrase_word_mask: Vec<bool>,
     pub guard: Option<RuGuard>,
     pub en: EnEngine,
+    pub cur_ambig: Option<crate::right_ctx::PendingAmbig>,
+    pub prev_ambig: Option<crate::right_ctx::PendingAmbig>,
 }
 
 impl RuEngine {
@@ -252,6 +284,7 @@ impl RuEngine {
             phrase: None, phrase_vocab: Vec::new(), phrase_w2i: HashMap::new(),
             phrase_prefix: HashMap::new(), phrase_word_mask: Vec::new(),
             guard: None, en: EnEngine::empty(),
+            cur_ambig: None, prev_ambig: None,
         }
     }
 
@@ -309,15 +342,15 @@ impl RuEngine {
                     }
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                let del1_cap = 110000usize;
+                let (del1_cap, del1_bkt) = (120000usize, 14usize);
                 #[cfg(target_arch = "wasm32")]
-                let del1_cap = 55000usize;
+                let (del1_cap, del1_bkt) = (65000usize, 12usize);
                 if idx < del1_cap && chars.len() >= 3 {
                     for i in 0..chars.len() {
                         tmp.clear();
                         for (k, &c) in chars.iter().enumerate() { if k != i { tmp.push(c); } }
                         let e = self.del1.entry(fnv64(&tmp)).or_default();
-                        if e.len() < 10 { e.push(wid); }
+                        if e.len() < del1_bkt { e.push(wid); }
                     }
                 }
                 if chars.len() >= 4 {
@@ -531,6 +564,19 @@ impl RuEngine {
         self.phrase_forward_len(text, compute_head) > 0
     }
 
+
+    pub(crate) fn phrase_score_single_next(&mut self, prefix_before: &str, word: &str) -> Option<f32> {
+        let nw = norm_ru(word);
+        let &tid = self.phrase_w2i.get(&fnv64(&nw))?;
+        if tid < 4 || !self.phrase_forward(prefix_before, false) {
+            return None;
+        }
+        let p = self.phrase.as_mut().unwrap();
+        let h = p.final_norm_into_h().to_vec();
+        let unk_logit = p.tok.dot_row_f32(2, &h);
+        let lg = p.tok.dot_row_f32(tid, &h);
+        Some((lg - unk_logit) - 10.0)
+    }
 
     pub(crate) fn phrase_score_words(&mut self, prefix_before: &str, words: &[String]) -> (HashMap<String, f32>, f32) {
         let mut map = HashMap::new();
@@ -828,8 +874,10 @@ impl RuEngine {
                     if !self.is_valid(&a) || !self.is_valid(&b) { continue; }
                     let fa = self.raw_freq(&a);
                     let fb = self.raw_freq(&b);
-                    let ok_pair = if i <= 2 || (n - i) <= 2 {
-                        fa >= 10 && fb >= 10
+                    let ok_pair = if i == 2 {
+                        fa >= 250 && fb >= 10
+                    } else if n - i == 2 {
+                        fa >= 10 && fb >= 250
                     } else if i >= 4 && (n - i) >= 4 {
                         fa.max(fb) >= 10
                     } else {
@@ -875,7 +923,10 @@ impl RuEngine {
             let best_single_eb = cands.iter().filter(|(k, _)| !k.contains(' ')).map(|(_, v)| v.2).fold(-9.0f32, f32::max);
             let best_d1_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 1.2).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
             let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && (best_d1_fr >= 1 || n >= 6);
-            if best_single_eb < 1.4 || (!exact_trans_ok && best_single_eb < 2.55 && best_d1_fr < 10) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
+            if n >= 6 && best_single_eb < 2.35 {
+                self.collect_omit2(&chars, &mut cands);
+            }
+            if best_single_eb < 1.4 || (!exact_trans_ok && best_single_eb < 2.55 && best_d1_fr < 40) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
                 self.collect_d2(&chars, &dedup, &dedup_chars, &mut cands);
             }
         }
@@ -907,6 +958,37 @@ impl RuEngine {
         cands
     }
 
+
+    fn collect_omit2(&self, chars: &[char], cands: &mut HashMap<String, (f32, u32, f32)>) {
+        if !(6..=24).contains(&chars.len()) { return; }
+        let n = chars.len();
+        let min_freq = if n == 6 { 6 } else if n == 7 { 2 } else { 1 };
+        let mut probe = String::with_capacity((n + 1) * 2);
+        for i in 0..=n {
+            for &ch in &RU_ALPHA {
+                probe.clear();
+                probe.extend(&chars[..i]);
+                probe.push(ch);
+                probe.extend(&chars[i..]);
+                if let Some(hits) = self.del1.get(&fnv64(&probe)) {
+                    for &id in hits {
+                        let w = &self.words[id as usize];
+                        let f = self.raw_freq(w);
+                        if f >= min_freq && self.is_valid(w) {
+                            match cands.get_mut(w) {
+                                Some(prev) => {
+                                    if 0.38 > prev.2 + 0.25 || ((0.38 - prev.2).abs() <= 0.25 && (f as f32) > prev.0) {
+                                        *prev = (f as f32, f, 0.38);
+                                    }
+                                }
+                                None => { cands.insert(w.clone(), (f as f32, f, 0.38)); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fn collect_d2(&self, chars: &[char], dedup: &str, dc: &[char], cands: &mut HashMap<String, (f32, u32, f32)>) {
         let mut add = |k: String, sc: f32, fr: u32, eb: f32| {
@@ -1032,33 +1114,12 @@ impl RuEngine {
                 }
             }
         }
-        // A missing letter in the input means the observed word is a deletion
-        // key of the target. Undo one omission or substitution, then reuse the
-        // existing one-deletion index. No second index or quadratic alphabet scan.
+        // Reverse one physical-key error, then try a missing letter,
+        // another neighbouring key, or a transposition at any position.
         if (6..=24).contains(&chars.len()) {
             let n = chars.len();
-            let min_freq = if n == 6 { 6 } else { 3 };
+            let min_freq = if n == 6 { 6 } else if n == 7 { 2 } else { 1 };
             let mut probe = String::with_capacity((n+1)*2);
-            for i in 0..=n {
-                for &ch in &RU_ALPHA {
-                    probe.clear();
-                    probe.extend(&chars[..i]);
-                    probe.push(ch);
-                    probe.extend(&chars[i..]);
-                    if let Some(hits) = self.del1.get(&fnv64(&probe)) {
-                        for &id in hits {
-                            let w = &self.words[id as usize];
-                            let f = self.raw_freq(w);
-                            if f >= min_freq && self.is_valid(w) {
-                                add(w.clone(), f as f32, f, 0.38);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // After reversing one physical-key error, try a missing letter,
-            // another neighbouring key, or a transposition at any position.
             let mut buf = chars.to_vec();
             for i in 0..n {
                 let Some(keys) = self.adj.get(&chars[i]) else { continue; };
@@ -1254,7 +1315,23 @@ impl RuEngine {
         None
     }
 
+    pub fn reset_ambig(&mut self) {
+        self.cur_ambig = None;
+        self.prev_ambig = None;
+    }
+
+    pub fn find_fix_stateless(&mut self, prefix_before: &str, word: &str) -> Option<(String, i32)> {
+        self.find_fix_inner(prefix_before, word, false)
+    }
+
     pub fn find_fix(&mut self, prefix_before: &str, word: &str) -> Option<(String, i32)> {
+        self.find_fix_inner(prefix_before, word, true)
+    }
+
+    fn find_fix_inner(&mut self, prefix_before: &str, word: &str, track_ambig: bool) -> Option<(String, i32)> {
+        if track_ambig {
+            self.prev_ambig = self.cur_ambig.take();
+        }
         let raw_low = norm_keep_yo(word);
         let low = norm_ru(word);
         let clen = low.chars().count();
@@ -1274,7 +1351,20 @@ impl RuEngine {
             return None;
         }
         let ranked = self.rank_typos(prefix_before, &low);
-        crate::rank::choose(&ranked)
+        if self.is_productive_diminutive(&low) {
+            if let Some(best) = ranked.first() {
+                if ((best.edit < 1.5 || best.word.contains(' ')) && best.probability < 0.92)
+                    || best.probability < 0.85
+                {
+                    return None;
+                }
+            }
+        }
+        let chosen = crate::rank::choose(&ranked);
+        if track_ambig {
+            self.cur_ambig = crate::right_ctx::build_pending(prefix_before, &low, &ranked, &chosen);
+        }
+        chosen
     }
 
     fn rank_typos(&mut self, prefix_before: &str, low: &str) -> Vec<crate::rank::Candidate> {
@@ -1290,12 +1380,19 @@ impl RuEngine {
         // while allowing ultra-high-freq 2-edit rescues (e.g. вообще 25K vs вобле 3) and never letting merged spaces block single words!
         let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && (best_d1_real_fr >= 1 || clen >= 6);
         let drop_d2_hard = exact_trans_ok
-            || (best_single_eb >= 1.4 && best_d1_real_fr >= 10)
+            || (best_single_eb >= 1.4 && best_d1_real_fr >= 40)
             || (best_single_eb >= 0.90 && best_d1_real_fr >= 120)
             || (best_single_eb >= 2.55 && best_d1_real_fr >= 20);
         let mut pool: Vec<(String, f32, u32, f32)> = cands.into_iter()
             .filter(|(k, v)| {
                 if v.2 >= 0.70 { return true; }
+                let is_omit2 = !k.contains(' ') && (v.2 - 0.38).abs() < 0.01 && k.chars().count() == clen + 2;
+                if is_omit2 && best_single_eb < 2.35 {
+                    let rfk = self.raw_freq(k);
+                    if !drop_d2_hard || rfk >= 25 || (best_d1_real_fr < 200 && rfk >= best_d1_real_fr.max(4)) {
+                        return true;
+                    }
+                }
                 if !drop_d2_hard {
                     // If exact dedup matched a rare word (rfr < 20), only allow much rarer->common 2-edit rescues
                     if best_single_eb >= 2.55 {
@@ -1315,12 +1412,21 @@ impl RuEngine {
             let kb = b.3 * 3.0 + if rfb == 0 { -1.2 } else { (rfb as f32).ln() };
             kb.total_cmp(&ka).then_with(|| a.0.cmp(&b.0))
         });
-        pool.truncate(10);
+        if pool.len() > 10 {
+            let mut extra_omit2: Vec<(String, f32, u32, f32)> = pool[10..].iter()
+                .filter(|(w, _, _, eb)| !w.contains(' ') && (*eb - 0.38).abs() < 0.01 && w.chars().count() == clen + 2)
+                .cloned()
+                .collect();
+            extra_omit2.sort_by(|a, b| self.raw_freq(&b.0).cmp(&self.raw_freq(&a.0)));
+            extra_omit2.truncate(3);
+            pool.truncate(10);
+            pool.extend(extra_omit2);
+        }
 
         let d2_min_rfr = |eb: f32| -> u32 {
             if eb >= 0.70 { return 0; }
             if eb >= 0.35 {
-                if clen >= 9 { 0 } else if clen >= 7 { 2 } else if clen == 6 { 15 } else { 40 }
+                if clen >= 9 { 0 } else if clen >= 8 { 1 } else if clen >= 7 { 2 } else if clen == 6 { 15 } else { 40 }
             } else {
                 if clen >= 9 { 3 } else if clen >= 7 { 15 } else if clen == 6 { 60 } else { 150 }
             }
@@ -1349,15 +1455,30 @@ impl RuEngine {
         let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &heads);
         let mut ranked = Vec::with_capacity(words.len());
         for (i, (word, _, _, edit)) in pool.into_iter().enumerate() {
-            let phrase = ph_s.get(&heads[i]).copied().unwrap_or(ph_unk);
+            let phrase_hit = ph_s.get(&heads[i]).copied();
+            let phrase_is_unk = phrase_hit.is_none();
+            let phrase = phrase_hit.unwrap_or(ph_unk);
             let core = lm_s[i];
-            let row = crate::rank::features(self, low, &word, edit, core, phrase);
+            let row = crate::rank::features(self, low, &word, edit, core, phrase, phrase_is_unk);
             #[cfg(test)]
             crate::rank::trace(&word, &row);
             ranked.push(Candidate { word, edit, core, phrase, probability: crate::rank::score(&row) });
         }
         crate::rank::normalize(&mut ranked);
         ranked
+    }
+
+    pub fn is_productive_diminutive(&self, low: &str) -> bool {
+        let clen = low.chars().count();
+        if clen < 6 { return false; }
+        for suf in ["очек", "ечек", "енький", "енькая", "енькое", "енькие", "ушка", "ушку", "ушке", "чик", "ика", "ику", "ике", "ики", "ик"] {
+            if let Some(stem) = low.strip_suffix(suf) {
+                if stem.chars().count() >= 4 && self.raw_freq(stem) >= 200 {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     #[allow(dead_code)]

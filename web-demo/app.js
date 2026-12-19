@@ -283,12 +283,13 @@ function runPauseComplete() {
   updateGhost(); renderRgb();
 }
 
-function handleSpace() {
+function handleSpace(delim = ' ') {
   const pos = editor.selectionStart;
   const before = editor.value.slice(0, pos);
   const after = editor.value.slice(pos);
   const line = before.split('\n').pop() || '';
   const m = line.match(/([^\s]+)$/);
+  const isPunct = delim !== ' ';
   let newBefore = before;
   let fixedLabel = null;
 
@@ -297,14 +298,20 @@ function handleSpace() {
     const beforeW = line.slice(0, line.length - rawW.length);
     const hasRu = [...rawW].some(isRuChar);
     const hasEn = /[a-zA-Z]/.test(rawW);
+    const punctOk = !isPunct || (
+      hasRu && !hasEn
+      && /^[а-яА-ЯёЁ]+$/.test(rawW)
+      && (delim !== '.' || rawW.length >= 4)
+    );
     let finalW = rawW;
 
-    const layRuEn = hasRu ? eng.checkLayoutRuToEnPriority(rawW) : null;
-    const layEnRu = (!layRuEn && hasEn && !hasRu) ? eng.checkLayoutEnToRu(rawW) : null;
+    const layRuEn = (!isPunct && hasRu) ? eng.checkLayoutRuToEnPriority(rawW) : null;
+    const layEnRu = (!isPunct && !layRuEn && hasEn && !hasRu) ? eng.checkLayoutEnToRu(rawW) : null;
     const lay = layRuEn || layEnRu;
 
+    const prevFixBeforeCur = lastWordFix;
     if (lay) {
-      lastWordFix = null;
+      lastWordFix = null; eng.resetAmbig();
       newBefore = before.slice(0, before.length - rawW.length) + lay.newWord;
       finalW = lay.newWord; currentLang = lay.targetLang;
       langBadge.textContent = currentLang.toUpperCase();
@@ -312,10 +319,10 @@ function handleSpace() {
       setEvent('fix', 'LAYOUT', fixedLabel);
       renderDuelBox({ kind: 'layout', winner: lay.newWord, cands: [{ w: lay.newWord, eb: 3.0, core: 0, phr: 0, prob: 0.98 }, { w: rawW, eb: 0, core: -9, phr: 0, prob: 0.02 }] }, layRuEn ? 'RU→EN' : 'EN→RU');
       highlightPipeline(['input', 'layout']);
-    } else if (eng.opts.autofix && (hasRu || hasEn)) {
+    } else if (eng.opts.autofix && (hasRu || hasEn) && punctOk) {
       const spFix = hasRu ? eng.ruFixSpacePair(beforeW, lastWordFix, rawW) : null;
       if (spFix) {
-        lastWordFix = null;
+        lastWordFix = null; eng.resetAmbig();
         newBefore = before.slice(0, before.length - spFix.oldWord.length) + spFix.newWord;
         finalW = spFix.newWord; fixedLabel = `${spFix.oldWord} → ${spFix.newWord}`;
         setEvent('fix', 'SPACE', `${fixedLabel} (${spFix.conf}% · ${spFix.ms.toFixed(1)} ms)`);
@@ -337,29 +344,42 @@ function handleSpace() {
       }
     }
 
-    if (eng.opts.autofix && [...finalW].some(isRuChar)) {
-      const pair = eng.checkPostPair(beforeW, finalW);
-      if (pair) {
-        const idx = newBefore.lastIndexOf(pair.oldWord);
-        if (idx >= 0 && idx + pair.oldWord.length === newBefore.length) {
-          newBefore = newBefore.slice(0, idx) + pair.newWord;
-          fixedLabel = `${pair.oldWord} → ${pair.newWord}`;
-          setEvent('fix', 'CONTEXT', fixedLabel);
-          renderDuelBox({ kind: 'context', winner: pair.newWord, cands: [{ w: pair.newWord, eb: 2.5, core: 0, phr: 2.4, prob: 0.98 }, { w: pair.oldWord, eb: 0, core: 0, phr: -1.8, prob: 0.02 }] }, 'PAIR');
+    if (eng.opts.autofix && punctOk && [...finalW].some(isRuChar)) {
+      const rc = eng.ruRecheckPrev(beforeW, prevFixBeforeCur, finalW);
+      if (rc) {
+        const idx = newBefore.lastIndexOf(rc.oldWord);
+        if (idx >= 0 && idx + rc.oldWord.length === newBefore.length) {
+          newBefore = newBefore.slice(0, idx) + rc.newWord;
+          fixedLabel = `${rc.oldWord} → ${rc.newWord}`;
+          setEvent('fix', 'RIGHT-CTX', `${fixedLabel} (${rc.conf}% · ${rc.ms.toFixed(1)} ms)`);
+          renderDuelBox({ kind: 'context', winner: rc.newWord, cands: [{ w: rc.newWord, eb: 2.5, core: 0, phr: 2.4, prob: rc.conf / 100 }, { w: rc.oldWord, eb: 0, core: 0, phr: -1.8, prob: 1 - rc.conf / 100 }] }, 'RIGHT-CTX');
           highlightPipeline(['input', 'neural', 'context']);
+        }
+      } else {
+        const pair = eng.checkPostPair(beforeW, finalW);
+        if (pair) {
+          const idx = newBefore.lastIndexOf(pair.oldWord);
+          if (idx >= 0 && idx + pair.oldWord.length === newBefore.length) {
+            newBefore = newBefore.slice(0, idx) + pair.newWord;
+            fixedLabel = `${pair.oldWord} → ${pair.newWord}`;
+            setEvent('fix', 'CONTEXT', fixedLabel);
+            renderDuelBox({ kind: 'context', winner: pair.newWord, cands: [{ w: pair.newWord, eb: 2.5, core: 0, phr: 2.4, prob: 0.98 }, { w: pair.oldWord, eb: 0, core: 0, phr: -1.8, prob: 0.02 }] }, 'PAIR');
+            highlightPipeline(['input', 'neural', 'context']);
+          }
         }
       }
     }
   }
 
-  editor.value = newBefore + ' ' + after;
-  const np = newBefore.length + 1;
+  if (isPunct) { lastWordFix = null; eng.resetAmbig(); }
+  editor.value = newBefore + delim + after;
+  const np = newBefore.length + delim.length;
   editor.setSelectionRange(np, np);
   curSug = null;
   if (fixedLabel) {
     showHud('FIX', fixedLabel, '', false, 2000);
     if (soundOn()) playKeyClick('fix');
-    flashKey(' ', 'rgba(34,197,94,0.36)', '#22c55e', 420);
+    flashKey(delim === ' ' ? ' ' : delim, 'rgba(34,197,94,0.36)', '#22c55e', 420);
   } else { hideHud(); }
   onTextChanged();
 }
@@ -381,6 +401,7 @@ function handleEnter() {
     }
   }
   guardHoldText = null;
+  eng.resetAmbig();
   editor.value = before + '\n' + after;
   editor.setSelectionRange(pos + 1, pos + 1);
   curSug = null; hideHud(); onTextChanged();
@@ -427,7 +448,10 @@ async function runDemo(text, pauseAfter, triggerEnter) {
 editor.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.shiftKey && (e.key === 'L' || e.key === 'l' || e.code === 'KeyL')) { e.preventDefault(); convertActiveLine(); return; }
   if (e.key === 'Tab' && curSug?.suggestion) { e.preventDefault(); acceptSuggestion(); return; }
-  if (e.key === ' ' && !e.ctrlKey && !e.altKey) { e.preventDefault(); handleSpace(); return; }
+  if (e.key === ' ' && !e.ctrlKey && !e.altKey) { e.preventDefault(); handleSpace(' '); return; }
+  if ((e.key === ',' || e.key === '.' || e.key === '!' || e.key === '?' || e.key === ';' || e.key === ':') && !e.ctrlKey && !e.altKey && currentLang === 'ru') {
+    e.preventDefault(); handleSpace(e.key); return;
+  }
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEnter(); return; }
   if (soundOn() && e.key.length === 1) playKeyClick('normal');
   const kEl = keyEls.get(e.key.toLowerCase());

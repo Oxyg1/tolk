@@ -189,7 +189,7 @@ pub fn fix_space_pair(
     // If prev is valid and cur is broken, check single-word fix for cur so we compete fairly against it
     let alt_single = if p_ok && !c_ok && !prev_was_fixed {
         let pref_c = format!("{}{} ", prefix_before_prev, p);
-        eng.find_fix(&pref_c, &c).map(|(nw, _)| format!("{} {}", p, nw))
+        eng.find_fix_stateless(&pref_c, &c).map(|(nw, _)| format!("{} {}", p, nw))
     } else {
         None
     };

@@ -2,7 +2,8 @@
 //! No words or contexts from the training set are stored in the coefficients.
 use crate::fixer::RuEngine;
 
-const WEIGHTS: [f32; 24] = include!("rank_weights.in");
+const N_FEAT: usize = 32;
+const WEIGHTS: [f32; N_FEAT] = include!("rank_weights.in");
 
 pub fn features(
     engine: &RuEngine,
@@ -11,7 +12,8 @@ pub fn features(
     edit: f32,
     core: f32,
     phrase: f32,
-) -> [f32; 24] {
+    phrase_is_unk: bool,
+) -> [f32; N_FEAT] {
     let n = typed.chars().count();
     let m = word.chars().count();
     let split = word.split_once(' ');
@@ -32,6 +34,35 @@ pub fn features(
     let inserted = single && n + 1 == m;
     let removed = single && n == m + 1;
     let trans = single && n == m && edit >= 2.35;
+    let mut sub_pair: Option<(char, char)> = None;
+    if single && n == m {
+        let mut diffs = 0usize;
+        let mut first = ('\0', '\0');
+        for (ca, cb) in typed.chars().zip(word.chars()) {
+            if ca != cb {
+                diffs += 1;
+                if diffs == 1 { first = (ca, cb); }
+            }
+        }
+        if diffs == 1 { sub_pair = Some(first); }
+    }
+    let (kb_d, same_row_sub, phon_only) = if let Some((ca, cb)) = sub_pair {
+        let d = crate::fixer::kb_dist(ca, cb).min(4.0);
+        let sr = match (crate::fixer::jcuken_pos(ca), crate::fixer::jcuken_pos(cb)) {
+            (Some((x1, y1)), Some((x2, y2))) => (y1 - y2).abs() < 0.1 && (x1 - x2).abs() <= 1.05,
+            _ => false,
+        };
+        let ph = d > 1.55 && crate::fixer::is_phonetic_pair(ca, cb);
+        (d, sr, ph)
+    } else {
+        (0.0, false, false)
+    };
+    let end_only = single && n >= 5 && m >= 5 && {
+        let k = n.min(m).saturating_sub(2);
+        typed.chars().take(k).eq(word.chars().take(k))
+    };
+    let two_del = single && m + 2 == n;
+    let unk = flag(phrase_is_unk);
     [
         core,
         phrase,
@@ -67,10 +98,18 @@ pub fn features(
                     .count()
                     == 1,
         ),
+        kb_d,
+        flag(same_row_sub),
+        flag(phon_only),
+        flag(two_del),
+        unk,
+        core * unk,
+        flag(end_only),
+        phrase * flag(end_only),
     ]
 }
 
-pub fn score(row: &[f32; 24]) -> f32 {
+pub fn score(row: &[f32; N_FEAT]) -> f32 {
     row.iter().zip(WEIGHTS).map(|(x, w)| x * w).sum()
 }
 
@@ -118,7 +157,7 @@ pub fn choose(rows: &[Candidate]) -> Option<(String, i32)> {
 }
 
 #[cfg(test)]
-pub fn trace(word: &str, row: &[f32; 24]) {
+pub fn trace(word: &str, row: &[f32; N_FEAT]) {
     if std::env::var_os("TOLK_RANK_DATA").is_some() {
         println!("{}\t{:?}", word, row);
     }

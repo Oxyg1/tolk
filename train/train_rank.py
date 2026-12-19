@@ -33,7 +33,12 @@ def examples(count=24000):
                 if not valid(w) or w not in engine.valid:
                     continue
                 op = rng.randrange(6)
-                if len(w) >= 7 and rng.random() < 0.30:
+                if len(w) >= 8 and rng.random() < 0.08:
+                    # Non-adjacent double omissions on long words so ranker calibrates
+                    # omit+omit vs shorter 1-edit decoys honestly.
+                    a, b = sorted(rng.sample(range(len(w)), 2))
+                    typed = (w[:a] + w[a+1:b] + w[b+1:]) if b - a >= 2 else None
+                elif len(w) >= 7 and rng.random() < 0.30:
                     # Independent key errors, including omissions, swaps and
                     # adjacent substitutions in either order, possibly overlapping.
                     first = rng.choice(GENS[:3])(w, rng)
@@ -45,10 +50,14 @@ def examples(count=24000):
                     typed = w.replace(' ', '')
                 elif len(w) >= 4:
                     typed = GENS[op](w, rng)
-                    # Include off-key mistakes and other omissions.
-                    if rng.random() < 0.10:
+                    # Include off-key mistakes, omissions, and rare stray extra letters.
+                    r_extra = rng.random()
+                    if r_extra < 0.10:
                         j = rng.randrange(len(w))
                         typed = w[:j] + rng.choice(['', chr(rng.randrange(1072,1104))]) + w[j+1:]
+                    elif r_extra < 0.13 and len(w) >= 6:
+                        j = rng.randrange(len(w) + 1)
+                        typed = w[:j] + chr(rng.randrange(1072, 1104)) + w[j:]
                 else:
                     continue
                 if typed and 4 <= len(typed) <= 16 and typed not in engine.valid:

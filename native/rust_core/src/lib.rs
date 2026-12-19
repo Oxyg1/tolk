@@ -1,5 +1,6 @@
 mod vsyo;
 mod rank;
+mod right_ctx;
 mod space_fix;
 mod en_fixer;
 mod fixer;
@@ -150,6 +151,36 @@ pub extern "C" fn ms_fix_space_pair(
         return write_out(&res, out_buf, cap);
     }
     0
+}
+
+#[no_mangle]
+pub extern "C" fn ms_recheck_prev(
+    eng: *mut RuEngine,
+    prefix_before_prev: *const c_char,
+    prev_disp: *const c_char,
+    cur_word: *const c_char,
+    out_buf: *mut c_char,
+    cap: i32,
+) -> i32 {
+    if eng.is_null() { return 0; }
+    let e = unsafe { &mut *eng };
+    if let Some((new_prev, conf)) = crate::right_ctx::recheck_prev(
+        e,
+        read_str(prefix_before_prev),
+        read_str(prev_disp),
+        read_str(cur_word),
+    ) {
+        let res = format!("{}|{}", new_prev, conf);
+        return write_out(&res, out_buf, cap);
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn ms_reset_ambig(eng: *mut RuEngine) {
+    if eng.is_null() { return; }
+    let e = unsafe { &mut *eng };
+    e.reset_ambig();
 }
 
 #[no_mangle]

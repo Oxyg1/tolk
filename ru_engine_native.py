@@ -91,6 +91,7 @@ class NativeRussianEngine:
         self.last_infer_ms: float = 0.0
         self.last_conf: int = 0
         self._last_word_fix: tuple[str, str] | None = None
+        self._prev_word_fix: tuple[str, str] | None = None
         self._load_user()
 
         flags = self._dll.ms_ready_flags(self._ptr)
@@ -134,6 +135,14 @@ class NativeRussianEngine:
                 ctypes.c_char_p, ctypes.c_int,
             ]
             d.ms_fix_space_pair.restype = ctypes.c_int
+        if hasattr(d, 'ms_recheck_prev'):
+            d.ms_recheck_prev.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                ctypes.c_char_p, ctypes.c_int,
+            ]
+            d.ms_recheck_prev.restype = ctypes.c_int
+        if hasattr(d, 'ms_reset_ambig'):
+            d.ms_reset_ambig.argtypes = [ctypes.c_void_p]
         d.ms_complete.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         d.ms_complete.restype = ctypes.c_int
         d.ms_ready_flags.argtypes = [ctypes.c_void_p]
@@ -229,6 +238,9 @@ class NativeRussianEngine:
         self.hold_until = 0.0
         self.hold_line = ''
         self._last_word_fix = None
+        self._prev_word_fix = None
+        if getattr(self, '_ptr', None) and hasattr(self._dll, 'ms_reset_ambig'):
+            self._dll.ms_reset_ambig(self._ptr)
 
     def _current_word(self) -> str:
         i = len(self.line)
@@ -347,19 +359,81 @@ class NativeRussianEngine:
                 return {'oldWord': prev_disp + gap + w, 'newWord': new_pair, 'conf': int(conf_s)}
         return None
 
+    def _check_recheck_prev(self, w: str, corrected: str) -> dict | None:
+        if not hasattr(self._dll, 'ms_recheck_prev'):
+            return None
+        prefix = self.line[:-len(w)]
+        if not prefix.endswith(' '):
+            return None
+        before = prefix.rstrip(' ')
+        gap = prefix[len(before):]
+        if gap != ' ' or not before:
+            return None
+        prev_disp = ''
+        pref_before_prev = ''
+        if self._prev_word_fix:
+            _, fixed_new = self._prev_word_fix
+            if before.endswith(fixed_new) and (len(before) == len(fixed_new) or not is_ru_char(before[len(before) - len(fixed_new) - 1])):
+                prev_disp = fixed_new
+                pref_before_prev = before[:-len(fixed_new)]
+        if not prev_disp:
+            i = len(before)
+            while i > 0 and is_ru_char(before[i - 1]):
+                i -= 1
+            prev_disp = before[i:]
+            pref_before_prev = before[:i]
+        if not prev_disp:
+            return None
+        n = self._dll.ms_recheck_prev(
+            self._ptr,
+            pref_before_prev.encode('utf-8'),
+            prev_disp.encode('utf-8'),
+            corrected.encode('utf-8'),
+            self._buf,
+            256,
+        )
+        if n > 0:
+            raw = self._buf.value.decode('utf-8', errors='ignore')
+            if '|' in raw:
+                new_prev, conf_s = raw.rsplit('|', 1)
+                if prev_disp.isupper() and len(prev_disp) >= 2:
+                    new_prev = new_prev.upper()
+                elif prev_disp[0].isupper():
+                    new_prev = new_prev[0].upper() + new_prev[1:]
+                return {
+                    'oldWord': prev_disp + gap + w,
+                    'newWord': new_prev + gap + corrected,
+                    'conf': int(conf_s),
+                }
+        return None
+
+    def _can_fix_on_punct(self, w: str, ch: str) -> bool:
+        if not w:
+            return False
+        if ch == '.' and len(w) < 4:
+            return False
+        start = len(self.line) - len(w)
+        if start > 0 and self.line[start - 1] not in (' ', '\t', '\n', '(', '"', '«', '—', '-'):
+            return False
+        return True
+
     @_serialized
     def on_char(self, ch: str) -> dict:
         self.offering = False
         self.suggestion = ''
         self.hold_until = 0.0
         fix = None
-        if ch == ' ':
+        is_punct = ch in (',', '.', '!', '?', ';', ':')
+        if ch == ' ' or is_punct:
             w = self._current_word()
-            if w:
+            allow = bool(w) and (ch == ' ' or self._can_fix_on_punct(w, ch))
+            if allow:
                 space_fix = self._check_space_pair(w)
                 if space_fix:
                     fix = space_fix
                     self._last_word_fix = None
+                    if hasattr(self._dll, 'ms_reset_ambig'):
+                        self._dll.ms_reset_ambig(self._ptr)
                 else:
                     fix = self._find_fix(w)
                     if fix and w.isupper():
@@ -367,12 +441,19 @@ class NativeRussianEngine:
                     elif fix and w[0].isupper():
                         fix['newWord'] = fix['newWord'][0].upper() + fix['newWord'][1:]
                     corrected = fix['newWord'] if fix else w
-                    self._last_word_fix = (w, corrected) if fix else None
-                    pair = self._check_post_pair(w, corrected)
-                    if pair:
+                    self._prev_word_fix = self._last_word_fix
+                    self._last_word_fix = (w, corrected) if (fix and ch == ' ') else None
+                    recheck = self._check_recheck_prev(w, corrected)
+                    if recheck:
                         if fix:
-                            pair['conf'] = min(pair['conf'], fix['conf'])
-                        fix = pair
+                            recheck['conf'] = min(recheck['conf'], fix['conf'])
+                        fix = recheck
+                    else:
+                        pair = self._check_post_pair(w, corrected)
+                        if pair:
+                            if fix:
+                                pair['conf'] = min(pair['conf'], fix['conf'])
+                            fix = pair
                 final_w = fix['newWord'] if fix else w
                 if fix:
                     old_len = len(fix['oldWord'])
@@ -383,7 +464,11 @@ class NativeRussianEngine:
                     self.memory.observe(prev_w, parts[-1] if parts else final_w, fixed=bool(fix))
             else:
                 self._last_word_fix = None
-            self.line = (self.line + ' ')[-128:]
+            if is_punct:
+                self._last_word_fix = None
+                if hasattr(self._dll, 'ms_reset_ambig'):
+                    self._dll.ms_reset_ambig(self._ptr)
+            self.line = (self.line + ch)[-128:]
         else:
             self.line = (self.line + ch)[-128:]
         return {'fix': fix, 'offering': False, 'suggestion': ''}
@@ -448,11 +533,14 @@ class NativeRussianEngine:
         return {'swallow': False, 'accepted': ''}
 
     @_serialized
-    def revert_line(self, new_word: str, old_word: str) -> None:
+    def revert_line(self, new_word: str, old_word: str, delim: str = ' ') -> None:
         self._last_word_fix = None
-        suf = new_word + ' '
+        self._prev_word_fix = None
+        if getattr(self, '_ptr', None) and hasattr(self._dll, 'ms_reset_ambig'):
+            self._dll.ms_reset_ambig(self._ptr)
+        suf = new_word + delim
         if self.line.endswith(suf):
-            self.line = (self.line[:-len(suf)] + old_word + ' ')[-128:]
+            self.line = (self.line[:-len(suf)] + old_word + delim)[-128:]
 
     @_serialized
     def on_enter(self, guard_enabled: bool = True) -> dict:
@@ -505,6 +593,9 @@ class NativeEnglishEngine:
         self.hold_until = 0.0
         self.hold_line = ''
         self._last_word_fix = None
+        self._prev_word_fix = None
+        if getattr(self, '_ptr', None) and hasattr(self._dll, 'ms_reset_ambig'):
+            self._dll.ms_reset_ambig(self._ptr)
 
     def _current_word(self) -> str:
         i = len(self.line) - 1
@@ -518,9 +609,12 @@ class NativeEnglishEngine:
         self.suggestion = ''
         self.hold_until = 0.0
         fix = None
-        if ch == ' ':
+        is_en_delim = ch in (' ', '!', '?')
+        if is_en_delim:
             w = self._current_word()
-            if w and len(w) >= 3:
+            start = len(self.line) - len(w)
+            clean_left = (start == 0 or self.line[start - 1] in (' ', '\t', '\n', '(', '"'))
+            if w and len(w) >= (3 if ch == ' ' else 4) and clean_left:
                 prefix_before = self.line[:-len(w)] if len(self.line) >= len(w) else ''
                 t0 = time.perf_counter()
                 n = self._ru._dll.ms_en_find_fix(
@@ -533,7 +627,7 @@ class NativeEnglishEngine:
                         new_w, conf_s = raw.rsplit('|', 1)
                         fix = {'oldWord': w, 'newWord': new_w, 'conf': int(conf_s)}
                         self.line = self.line[:-len(w)] + new_w
-            self.line = (self.line + ' ')[-128:]
+            self.line = (self.line + ch)[-128:]
         else:
             self.line = (self.line + ch)[-128:]
         return {'fix': fix, 'offering': False, 'suggestion': ''}

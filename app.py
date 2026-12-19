@@ -356,7 +356,7 @@ class MakesSenseApp:
         if vk == VK_BACK:
             # Revert ONLY if Backspace is pressed immediately after the fix (no new chars typed!)
             if self._last_fix and not self._raw_token and (time.monotonic() - self._last_fix[0]) < 3.5:
-                _, old_w, new_w, lang, is_layout = self._last_fix
+                _, old_w, new_w, lang, is_layout, delim = self._last_fix
                 self._last_fix = None
                 learned = False
                 if lang == 'ru' and not is_layout and ' ' not in old_w:
@@ -365,7 +365,7 @@ class MakesSenseApp:
                     if self._revert_counts[key] >= 2:
                         self.ru.learn_word(old_w)
                         learned = True
-                self._schedule(0.008, self._revert_fix, old_w, new_w, is_layout, learned)
+                self._schedule(0.008, self._revert_fix, old_w, new_w, is_layout, learned, delim)
                 return True
             self._last_fix = None
             self._raw_token = self._raw_token[:-1]
@@ -454,9 +454,10 @@ class MakesSenseApp:
             self.hud.hide()
 
         fix = res.get('fix')
-        if self.cfg['autofix'] and fix and ch == ' ':
+        if self.cfg['autofix'] and fix and ch in (' ', ',', '.', '!', '?', ';', ':'):
             old_w, new_w = fix['oldWord'], fix['newWord']
-            self._schedule(0.004, self._apply_fix, old_w, new_w, fix.get('conf', 99))
+            self._raw_token = ''
+            self._schedule(0.004, self._apply_fix, old_w, new_w, fix.get('conf', 99), ch)
             return True
 
         # Check RU -> EN Layout Switcher ONLY AFTER Russian typo fixer found NO Russian fix!
@@ -508,35 +509,35 @@ class MakesSenseApp:
         time.sleep(0.15)
         set_clipboard_text(old_clip)
 
-    def _apply_fix(self, old_word: str, new_word: str, conf: int) -> None:
+    def _apply_fix(self, old_word: str, new_word: str, conf: int, delim: str = ' ') -> None:
         if old_word and len(old_word) >= 2 and old_word.isupper():
             new_word = new_word.upper()
         elif old_word and old_word[0].isupper() and new_word and new_word[0].islower():
             new_word = new_word[0].upper() + new_word[1:]
         self.stats['fixed'] += 1
         self._record(f'FIX ({self._lang}): {old_word} -> {new_word} ({conf}%)')
-        self._last_fix = (time.monotonic(), old_word, new_word, self._lang, False)
+        self._last_fix = (time.monotonic(), old_word, new_word, self._lang, False, delim)
         self.rgb.pulse_fix()
         send_backspaces(len(old_word))
-        send_text(new_word + ' ')
+        send_text(new_word + delim)
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Уверенность: {conf}% | Backspace — отменить', ttl_ms=2600)
 
     def _apply_layout_switch(self, old_word: str, new_word: str, target_lang: str) -> None:
         self.stats['switched'] += 1
         self._record(f'LAYOUT ({target_lang.upper()}): {old_word} -> {new_word}')
-        self._last_fix = (time.monotonic(), old_word, new_word, target_lang, True)
+        self._last_fix = (time.monotonic(), old_word, new_word, target_lang, True, ' ')
         self.rgb.pulse_fix()
         send_backspaces(len(old_word))
         send_text(new_word + ' ')
         switch_window_layout(target_lang)
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Раскладка → {target_lang.upper()} | Backspace — отменить', ttl_ms=2600)
 
-    def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False, learned: bool = False) -> None:
+    def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False, learned: bool = False, delim: str = ' ') -> None:
         self._record(f'REVERT: {new_word} -> {old_word}')
         if not is_layout:
-            self.ru.revert_line(new_word, old_word)
-        send_backspaces(len(new_word) + 1)
-        send_text(old_word + ' ')
+            self.ru.revert_line(new_word, old_word, delim)
+        send_backspaces(len(new_word) + len(delim))
+        send_text(old_word + delim)
         sub = 'Слово добавлено в словарь' if learned else 'Возвращено (повторная отмена добавит в словарь)'
         self.hud.show_event('status', f'Отменено: {old_word}', sub, ttl_ms=2000)
 
