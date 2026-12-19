@@ -1,149 +1,97 @@
-// Interactive labs, RU/EN i18n, Web Audio mechanical synth, physics matrix & benchmarks
+// Streamlined labs, RU/EN i18n, Web Audio synth, JCUKEN physics matrix & raw v1.2 benchmarks
 
 export const I18N = {
   ru: {
     dl_win: 'Windows .exe',
-    hero_h1: 'Локальная русско-английская нейро-клавиатура прямо в браузере',
-    hero_sub: 'Четыре собственные INT8-нейросети на чистом Rust WebAssembly (416 КБ). Печатай ниже и наблюдай в реальном времени, как модель оценивает вероятности букв, слов, опечаток и контекста - без единого байта на сервер.',
-    m_lat: 'инференс',
-    m_zero: '0 Б',
-    m_net: 'в облако',
-    ed_label: 'Печатай на русском или английском (Space: фикс, Tab: дополнение, Enter: Guard, Ctrl+Shift+L: строка)',
-    ed_ph: 'Попробуй: првиет ккак длеа / ghbdtn rfr ltkf / пшерги / надо одеть куртку / доброе (+пауза -> Tab) / мой пин 4921 (+Enter)',
+    hero_h1: 'Локальная нейро-клавиатура для русского и английского',
+    hero_sub: '4 INT8-нейросети в Rust WebAssembly · 0 байт на сервер. Начни печатать или выбери сценарий ниже.',
+    ed_keys: 'Space: фикс · Tab: фраза · Enter: Guard',
+    ed_ph: 'Попробуй: првиет ккак длеа / ghbdtn / надо учится / доброе (+Tab)',
     c_typo: 'Опечатки',
-    c_lay: 'ghbdtn -> привет',
-    c_gh: 'пшерги -> github',
-    c_tsya: '-тся / -ться',
-    c_yo: 'всё vs все',
-    c_odet: 'одеть -> надеть',
+    c_lay: 'ghbdtn → привет',
+    c_ctx: 'Контекст',
     c_tab: 'Фраза по Tab',
     c_guard: 'Enter Guard',
+    c_gh: 'пшерги → github',
+    c_yo: 'всё vs все',
     c_en: 'English AI',
-    c_clr: 'Очистить',
+    btn_opts: 'Настройки',
     t_fix: 'Автофикс',
     t_eyo: 'ё-фикатор',
     t_gram: 'Грамматика',
     t_lay: 'Раскладка',
-    t_snd: 'Звук клавиш',
-    kb_title: 'Живая RGB-клавиатура (как на OpenRGB)',
-    km_top3: 'Топ-3 + Tab/Guard',
-    km_heat: 'Тепловая карта (все 33)',
-    log_head: 'Лог событий WASM',
+    t_snd: 'Звук',
+    kb_title: 'Подсветка клавиш (как на OpenRGB)',
+    km_top3: 'Топ-3',
+    km_heat: 'Тепловая карта',
+    ev_idle: 'Готов к вводу · нажми любой сценарий выше',
     xr_title: 'Внутри нейросети',
-    xr_tok: 'Токены RuPhrase v3 (vocab 42K)',
-    xr_chars: 'Следующая буква (Softmax)',
-    xr_words: 'Следующее слово (KV-cache)',
-    xr_duel: 'Разбор последнего решения',
-    xr_duel_hint: 'Нажми Space на опечатке, «все» или «учится» - здесь появится таблица реальных скоров всех кандидатов.',
-    pipe_h2: 'Путь одного нажатия внутри Rust-движка',
-    pipe_sub: 'Узлы подсвечиваются по пути твоего последнего нажатия. Кликни на любой этап, чтобы посмотреть инженерные детали.',
-    st_in: 'Ввод клавиши',
-    st_lay: 'Нейро-раскладка',
-    st_hash: '1.46M FNV-1a',
-    st_phys: 'Физика ЙЦУКЕН',
-    st_nn: 'INT8 SwiGLU+RoPE',
-    st_ctx: 'Контекст и Guard',
-    phys_h: 'Интерактивная матрица физики клавиш (ЙЦУКЕН)',
-    phys_note: 'Евклидово расстояние с учётом сдвига рядов (0.0 / 0.35 / 0.85). Соседи в радиусе r <= 1.38 получают приоритет adj_sub (+1.7) и fat_del (+1.4).',
-    duels_h2: 'Почему словарь бессилен, а нейросеть справляется',
-    duels_sub: 'Оба слова валидны в русском языке - решение зависит только от смысла фразы. Нажми «Прогнать в WASM», чтобы проверить пары прямо сейчас.',
-    duels_run: 'Прогнать все 6 дуэлей в живом WASM',
-    bench_h2: '5 900 автотестов и 4 собственные модели',
-    bench_sub: 'Все цифры измерены на CPU (Ryzen 5 7500F, x86-64-v3 AVX2) по отложенной выборке диалогов, которых модели не видели при обучении.',
-    mod_h3: '4 локальные INT8-нейросети (без Node.js)',
-    cmp_h3: 'Сравнение с аналогами',
-    dl_h2: 'Поставь Tolk на весь Windows за 10 секунд',
-    dl_sub: 'Работает в Telegram, браузере, Notion, Word и любых окнах. Портативный архив с x86-64-v3 AVX2 DLL, автопаузой в IDE и паролях, OpenRGB SDK и проверяемым SHA-256. Не требует Python или Node.js.',
-    dl_btn: 'Скачать Tolk-Windows-x64.zip',
-    dl_src: 'Открыть код на GitHub (MIT)',
-    th_mod: 'Модель',
-    th_arch: 'Архитектура',
-    th_sz: 'Вес',
-    th_crit: 'Критерий',
-    cmp_1: '100% оффлайн + MIT',
-    cmp_2: 'Ложные на сленге / IT',
-    cmp_3: 'Опечатки + -тся/-ться',
-    cmp_4: 'Фразы Tab + Enter Guard',
-    v_yes: 'Да',
-    v_no: 'Нет',
-    v_closed: 'Закрыт',
-    v_tel: 'Телеметрия',
-    v_code: 'Ломает код',
-    v_often: 'Частые',
-    v_dict: 'Словарь',
-    v_rgb: 'Да + OpenRGB',
+    xr_chars: 'Следующая буква',
+    xr_words: 'Следующее слово',
+    xr_duel: 'Последний выбор',
+    lab_h2: 'Как это работает',
+    tab_duels: 'Смысловые дуэли',
+    tab_engine: 'Физика ЙЦУКЕН и движок',
+    tab_bench: 'Бенчмарки (5 900)',
+    duels_sub: 'Оба слова есть в словаре. Только контекст нейросети решает, что исправить, а что не трогать.',
+    duels_run: 'Прогнать в WASM',
+    st_in: 'Ввод', st_lay: 'Раскладка', st_hash: '1.46M FNV-1a',
+    st_phys: 'ЙЦУКЕН', st_nn: 'SwiGLU+RoPE', st_ctx: 'Контекст',
+    phys_h: 'Матрица соседних клавиш ЙЦУКЕН',
+    phys_note: 'Сдвиг рядов [0.0 / 0.35 / 0.85]. Соседи в радиусе r <= 1.38 получают физический приоритет.',
+    bench_sub: 'Сырые результаты без правок и исключений · Ryzen 5 7500F (AVX2) · отложенная выборка, которой модели не видели.',
+    mod_h3: '4 локальные INT8-модели (без Node.js)',
+    th_mod: 'Модель', th_arch: 'Архитектура', th_sz: 'Вес',
+    dl_h2: 'Tolk для всего Windows',
+    dl_sub: 'Работает в Telegram, браузере и любых окнах. Портативный архив с AVX2 DLL, автопаузой в IDE и паролях, OpenRGB SDK. Без Python и Node.js.',
+    dl_btn: 'Скачать для Windows (.zip)',
+    dl_src: 'GitHub (MIT)',
   },
   en: {
     dl_win: 'Windows .exe',
-    hero_h1: 'Local Russian + English neural keyboard right in your browser',
-    hero_sub: 'Four original INT8 neural networks in pure Rust WebAssembly (416 KB). Type below and inspect live letter probabilities, word KV-cache, typo duels and context guards with zero bytes sent to any server.',
-    m_lat: 'inference',
-    m_zero: '0 B',
-    m_net: 'to cloud',
-    ed_label: 'Type Russian or English (Space: fix, Tab: complete, Enter: Guard, Ctrl+Shift+L: convert line)',
-    ed_ph: 'Try: првиет ккак длеа / ghbdtn rfr ltkf / пшерги / надо одеть куртку / доброе (+pause -> Tab) / my pin 4921 (+Enter)',
+    hero_h1: 'Local Russian + English neural keyboard',
+    hero_sub: '4 INT8 Transformers in Rust WebAssembly · 0 bytes sent to any server. Type below or pick a scenario.',
+    ed_keys: 'Space: fix · Tab: phrase · Enter: Guard',
+    ed_ph: 'Try: првиет ккак длеа / ghbdtn / надо учится / доброе (+Tab)',
     c_typo: 'Typos',
-    c_lay: 'ghbdtn -> привет',
-    c_gh: 'пшерги -> github',
-    c_tsya: '-тся / -ться',
-    c_yo: 'всё vs все',
-    c_odet: 'одеть -> надеть',
+    c_lay: 'ghbdtn → привет',
+    c_ctx: 'Context',
     c_tab: 'Tab phrase',
     c_guard: 'Enter Guard',
+    c_gh: 'пшерги → github',
+    c_yo: 'всё vs все',
     c_en: 'English AI',
-    c_clr: 'Clear',
+    btn_opts: 'Options',
     t_fix: 'Autofix',
     t_eyo: 'Yo-fier',
     t_gram: 'Grammar',
     t_lay: 'Layout',
-    t_snd: 'Key sound',
-    kb_title: 'Live RGB keyboard (mirrors OpenRGB SDK)',
-    km_top3: 'Top-3 + Tab/Guard',
-    km_heat: 'Full 33-key heatmap',
-    log_head: 'WASM event log',
+    t_snd: 'Sound',
+    kb_title: 'Live key glow (mirrors OpenRGB SDK)',
+    km_top3: 'Top-3',
+    km_heat: 'Heatmap',
+    ev_idle: 'Ready · click any scenario pill above or start typing',
     xr_title: 'Inside the neural net',
-    xr_tok: 'RuPhrase v3 tokens (42K vocab)',
-    xr_chars: 'Next character (Softmax)',
-    xr_words: 'Next word (KV-cache)',
-    xr_duel: 'Last decision breakdown',
-    xr_duel_hint: 'Press Space on a typo, "все" or "учится" to inspect every candidate score live.',
-    pipe_h2: 'Anatomy of a single keystroke inside Rust',
-    pipe_sub: 'Active stages light up as you type. Click any stage to inspect the engineering details.',
-    st_in: 'Key input',
-    st_lay: 'Neural layout',
-    st_hash: '1.46M FNV-1a',
-    st_phys: 'JCUKEN physics',
-    st_nn: 'INT8 SwiGLU+RoPE',
-    st_ctx: 'Context & Guard',
-    phys_h: 'Interactive JCUKEN physical key distance matrix',
-    phys_note: 'Euclidean distance with real row stagger (0.0 / 0.35 / 0.85). Neighbors within r <= 1.38 get adj_sub (+1.7) and fat_del (+1.4) bonuses.',
-    duels_h2: 'Where dictionaries fail and context transformers win',
-    duels_sub: 'Both words are valid Russian. Only sentence meaning decides the fix. Run all 5 duels live in WebAssembly.',
-    duels_run: 'Run all 6 duels in live WASM',
-    bench_h2: '5,900 automated tests & 4 original models',
-    bench_sub: 'Measured on CPU (Ryzen 5 7500F, x86-64-v3 AVX2) across held-out chat logs unseen during training.',
+    xr_chars: 'Next character',
+    xr_words: 'Next word',
+    xr_duel: 'Last decision',
+    lab_h2: 'How it works',
+    tab_duels: 'Context duels',
+    tab_engine: 'JCUKEN physics & engine',
+    tab_bench: 'Benchmarks (5,900)',
+    duels_sub: 'Both words are valid Russian. Only sentence context decides what to fix and what to leave untouched.',
+    duels_run: 'Run in WASM',
+    st_in: 'Input', st_lay: 'Layout', st_hash: '1.46M FNV-1a',
+    st_phys: 'JCUKEN', st_nn: 'SwiGLU+RoPE', st_ctx: 'Context',
+    phys_h: 'Interactive JCUKEN neighbor distance matrix',
+    phys_note: 'Row stagger [0.0 / 0.35 / 0.85]. Physical neighbors within r <= 1.38 get priority bonuses.',
+    bench_sub: 'Raw unadjusted test scores · Ryzen 5 7500F (AVX2) · held-out chats unseen during training.',
     mod_h3: '4 local INT8 models (zero Node.js)',
-    cmp_h3: 'Comparison',
-    dl_h2: 'Install Tolk system-wide on Windows in 10 seconds',
-    dl_sub: 'Works in Telegram, Chrome, Notion, Word and every desktop app. Portable archive with AVX2 DLL, IDE & password auto-pause, OpenRGB SDK and verified SHA-256. No Python or Node.js required.',
-    dl_btn: 'Download Tolk-Windows-x64.zip',
-    dl_src: 'View source on GitHub (MIT)',
-    th_mod: 'Model',
-    th_arch: 'Architecture',
-    th_sz: 'Size',
-    th_crit: 'Metric',
-    cmp_1: '100% offline + MIT',
-    cmp_2: 'Slang / IT false positives',
-    cmp_3: 'Typos + -тся/-ться',
-    cmp_4: 'Tab phrases + Enter Guard',
-    v_yes: 'Yes',
-    v_no: 'No',
-    v_closed: 'Closed',
-    v_tel: 'Telemetry',
-    v_code: 'Breaks code',
-    v_often: 'Frequent',
-    v_dict: 'Dict only',
-    v_rgb: 'Yes + OpenRGB',
+    th_mod: 'Model', th_arch: 'Architecture', th_sz: 'Size',
+    dl_h2: 'Tolk system-wide on Windows',
+    dl_sub: 'Works in Telegram, Chrome and every desktop app. Portable archive with AVX2 DLL, IDE & password auto-pause and OpenRGB SDK. No Python or Node.js.',
+    dl_btn: 'Download for Windows (.zip)',
+    dl_src: 'GitHub (MIT)',
   },
 };
 
@@ -158,6 +106,25 @@ export function applyI18n(lang) {
   if (ed && dict.ed_ph) ed.placeholder = dict.ed_ph;
 }
 
+export function initTabs() {
+  const tabs = document.querySelectorAll('.lab-tab');
+  tabs.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabs.forEach((t) => {
+        const on = t === btn;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', String(on));
+      });
+      document.querySelectorAll('.tab-panel').forEach((p) => {
+        const show = p.id === `tab-${target}`;
+        p.classList.toggle('active', show);
+        p.hidden = !show;
+      });
+    });
+  });
+}
+
 let audioCtx = null;
 export function playKeyClick(kind = 'normal') {
   try {
@@ -168,27 +135,26 @@ export function playKeyClick(kind = 'normal') {
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
+    osc.connect(gain); gain.connect(audioCtx.destination);
     if (kind === 'fix') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(520, now);
       osc.frequency.exponentialRampToValueAtTime(780, now + 0.055);
-      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.setValueAtTime(0.055, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
       osc.start(now); osc.stop(now + 0.08);
     } else if (kind === 'guard') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(160, now);
       osc.frequency.exponentialRampToValueAtTime(95, now + 0.11);
-      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.setValueAtTime(0.075, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.start(now); osc.stop(now + 0.13);
     } else {
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(195 + Math.random() * 30, now);
+      osc.frequency.setValueAtTime(195 + Math.random() * 25, now);
       osc.frequency.exponentialRampToValueAtTime(68, now + 0.028);
-      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.setValueAtTime(0.05, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
       osc.start(now); osc.stop(now + 0.035);
     }
@@ -197,28 +163,28 @@ export function playKeyClick(kind = 'normal') {
 
 const PIPELINE_DATA = {
   input: {
-    ru: ['1. Перехват клавиши без задержки', 'В Windows Tolk ставит низкоуровневый хук WH_KEYBOARD_LL, но мгновенно замолкает в IDE (VS Code, PyCharm), терминалах и полях паролей. В браузере события идут в тот же Rust-код, скомпилированный в 402 КБ WebAssembly.', 'WH_KEYBOARD_LL -> skip(IDE | PasswordField | Shortcut) -> ring_buffer[64]'],
-    en: ['1. Zero-lag keystroke capture', 'On Windows, Tolk hooks WH_KEYBOARD_LL while auto-pausing in IDEs (VS Code, PyCharm), terminals and password fields. In the browser, events feed the exact same 402 KB Rust WebAssembly binary.', 'WH_KEYBOARD_LL -> skip(IDE | PasswordField | Shortcut) -> ring_buffer[64]'],
+    ru: ['1. Перехват клавиши без задержки', 'В Windows хук WH_KEYBOARD_LL сам замолкает в IDE, терминалах и полях паролей. В браузере события идут в тот же Rust-код (416 КБ WASM).', 'WH_KEYBOARD_LL -> skip(IDE | Password) -> ring_buffer[64]'],
+    en: ['1. Zero-lag capture', 'On Windows, WH_KEYBOARD_LL auto-pauses in IDEs, terminals and password fields. In the browser, events feed the same 416 KB Rust WASM binary.', 'WH_KEYBOARD_LL -> skip(IDE | Password) -> ring_buffer[64]'],
   },
   layout: {
-    ru: ['2. Двусторонняя нейро-раскладка EN <-> RU', 'Если набрано ghbdtn, движок проверяет английский словарь (45K) и не находит слова, зато транслитерация «привет» валидна в русском. Приоритет RU->EN ловит «пшерги -> github» ещё до автофикса. Итог: 99.6% EN->RU и 0.00% ложных на английском.', 'ghbdtn -> !en_valid && ru_valid("привет") => "привет"  |  пшерги -> "github"'],
-    en: ['2. Bidirectional EN <-> RU neural layout', 'When ghbdtn is typed, Tolk checks the 45K English lexicon first (miss), then maps keys to Russian "привет" (hit). Priority RU->EN catches "пшерги -> github" before typo search. Result: 99.6% EN->RU recall and 0.00% English false positives.', 'ghbdtn -> !en_valid && ru_valid("привет") => "привет"  |  пшерги -> "github"'],
+    ru: ['2. Двусторонняя нейро-раскладка', 'Проверяет английский словарь (45K), затем транслитерацию. Приоритет RU->EN ловит «пшерги -> github» до автофикса. Итог: 100% EN->RU и 0.00% EN FP.', 'ghbdtn -> !en_valid && ru_valid("привет")  |  пшерги -> "github"'],
+    en: ['2. Bidirectional neural layout', 'Checks the 45K English lexicon first, then maps keys. Priority RU->EN catches "пшерги -> github" before typo search. Result: 100% EN->RU and 0.00% EN FP.', 'ghbdtn -> !en_valid && ru_valid("привет")  |  пшерги -> "github"'],
   },
   hash: {
-    ru: ['3. Мгновенная проверка 1 458 258 словоформ', 'Русские падежи и сленг не лезут в обычный список из 50K слов. Tolk держит отсортированный массив 64-битных FNV-1a хешей всех 1.46M словоформ (OpenCorpora + IT/сленг/мат). Бинарный поиск занимает 300 наносекунд и даёт 0.00% ложных на сленге.', 'fnv1a64("деплойнуть") -> binary_search(1_458_258) -> VALID (skip autofix)'],
-    en: ['3. Instant 1,458,258 wordform lookup', 'Russian morphology and slang overflow small dictionaries. Tolk packs a sorted 64-bit FNV-1a hash table of 1.46M inflected forms plus IT slang. Binary search finishes in 300 nanoseconds with 0.00% false positives on slang.', 'fnv1a64("деплойнуть") -> binary_search(1_458_258) -> VALID (skip autofix)'],
+    ru: ['3. 1 458 258 словоформ за 0.3 мкс', 'Отсортированный массив 64-битных FNV-1a хешей (OpenCorpora + IT/сленг/мат). Бинарный поиск даёт 0.00% ложных на сленге и IT-терминах.', 'fnv1a64("деплойнуть") -> binary_search(1_458_258) -> VALID'],
+    en: ['3. 1,458,258 wordforms in 0.3 us', 'Sorted 64-bit FNV-1a hashes of Russian morphology plus IT slang. Binary search guarantees 0.00% false positives on slang and tech terms.', 'fnv1a64("деплойнуть") -> binary_search(1_458_258) -> VALID'],
   },
   physics: {
-    ru: ['4. Физика клавиатуры ЙЦУКЕН / QWERTY', 'Опечатки не случайны: палец цепляет соседа, меняет местами две буквы или залипает дважды. Кандидаты Edit-1 и Edit-2 взвешиваются по реальным координатам рядов [0.0, 0.35, 0.85] с бонусом для соседей r <= 1.38.', 'score = edit_bonus(adj:+1.7, swap:+1.5, fat:+1.4) + 1.0*RuCore + 0.55*RuPhrase'],
-    en: ['4. JCUKEN / QWERTY keyboard physics', 'Typos follow finger geometry: adjacent slips, swaps, and double-taps. Edit-1 and Edit-2 candidates are weighted by staggered physical row coordinates [0.0, 0.35, 0.85] with bonuses for neighbors r <= 1.38.', 'score = edit_bonus(adj:+1.7, swap:+1.5, fat:+1.4) + 1.0*RuCore + 0.55*RuPhrase'],
+    ru: ['4. Физика ЙЦУКЕН и 2-edit поиск', 'Генерация Edit-1 + физический Edit-2 (swap+del1, fat+adj) по 115K частотному словарю с координатами рядов [0.0, 0.35, 0.85].', 'score = phys_bonus(r <= 1.38) + 1.0*RuCore + 0.30*RuPhrase'],
+    en: ['4. JCUKEN physics & 2-edit search', 'Edit-1 plus physical Edit-2 (swap+del1, fat+adj) across a 115K frequency lexicon using staggered key geometry [0.0, 0.35, 0.85].', 'score = phys_bonus(r <= 1.38) + 1.0*RuCore + 0.30*RuPhrase'],
   },
   neural: {
-    ru: ['5. Квантованные INT8 SwiGLU + RoPE трансформеры', 'RuCore v3 (3.54 МБ, 8L SwiGLU+RoPE, val_bpc 1.75), RuPhrase v3 (15.8 МБ, 42K слов с ё) и EnCore v1 (545 КБ) крутятся без PyTorch и Node.js. Пер-строковое INT8 квантование, KV-кэш и проекция кандидатов дают 0.3 мс на CPU.', 'matvec_i8_avx2(hidden_state, W_cand[k]) -> log_prob(cand | context) in 0.3 ms'],
-    en: ['5. Quantized INT8 SwiGLU + RoPE transformers', 'RuCore v3 (3.54 MB, 8L SwiGLU+RoPE, val_bpc 1.75), RuPhrase v3 (15.8 MB, 42K words with yo) and EnCore v1 (545 KB) run without PyTorch or Node.js. Per-row INT8 quantization, KV-caching and candidate projection achieve 0.3 ms on CPU.', 'matvec_i8_avx2(hidden_state, W_cand[k]) -> log_prob(cand | context) in 0.3 ms'],
+    ru: ['5. INT8 SwiGLU + RoPE трансформеры', 'RuCore v3 (3.55M, val_bpc 1.75), RuPhrase v3 (42K с ё) и EnCore v1 работают без PyTorch и Node.js на AVX2 / WebAssembly.', 'matvec_i8_avx2(h, W_cand[k]) -> log_prob(cand | context)'],
+    en: ['5. INT8 SwiGLU + RoPE transformers', 'RuCore v3 (3.55M, val_bpc 1.75), RuPhrase v3 (42K with yo) and EnCore v1 run without PyTorch or Node.js on AVX2 / WebAssembly.', 'matvec_i8_avx2(h, W_cand[k]) -> log_prob(cand | context)'],
   },
   context: {
-    ru: ['6. Контекстная грамматика и Enter Guard', 'Даже если слово есть в словаре, RuPhrase проверяет пары: «все хорошо -> всё хорошо», «надо учится -> учиться», «одеть куртку -> надеть куртку». Перед Enter 4-килобайтный RuGuard удерживает секреты (PIN/API-ключи) и резкие сообщения.', 'Enter -> RuGuard(4KB INT8) >= 0.90 || secret_re ? HOLD (press 2x) : SEND'],
-    en: ['6. Contextual grammar & Enter Guard', 'Even dictionary-valid words are checked in context: "все хорошо -> всё хорошо", "надо учится -> учиться", "одеть куртку -> надеть куртку". Before Enter, the 4 KB RuGuard intercepts leaked PINs/API keys and harsh messages.', 'Enter -> RuGuard(4KB INT8) >= 0.90 || secret_re ? HOLD (press 2x) : SEND'],
+    ru: ['6. Контекст и Enter Guard', 'Даже словарные слова проверяются по смыслу: всё/все, -тся/-ться, одеть/надеть. Перед Enter 4 КБ RuGuard удерживает секреты и грубость.', 'Enter -> RuGuard(4KB) >= 0.81 || secret ? HOLD : SEND'],
+    en: ['6. Context & Enter Guard', 'Dictionary-valid pairs are disambiguated in context: всё/все, -тся/-ться, одеть/надеть. Before Enter, 4 KB RuGuard intercepts leaked secrets.', 'Enter -> RuGuard(4KB) >= 0.81 || secret ? HOLD : SEND'],
   },
 };
 
@@ -253,18 +219,13 @@ export function refreshPipeline() { renderPipeDetail(); }
 
 export function highlightPipeline(stages) {
   const set = new Set(stages);
-  document.querySelectorAll('.pipe-node').forEach((n) => {
-    n.classList.toggle('lit', set.has(n.dataset.stage));
-  });
+  document.querySelectorAll('.pipe-node').forEach((n) => n.classList.toggle('lit', set.has(n.dataset.stage)));
 }
 
-// Interactive JCUKEN physical distance matrix (exact coordinates from Rust fixer.rs)
 const PHYS_ROWS = ['йцукенгшщзхъ', 'фывапролджэ', 'ячсмитьбю'];
 const PHYS_OFFSETS = [0.0, 0.35, 0.85];
 const PHYS_COORDS = {};
-PHYS_ROWS.forEach((row, r) => {
-  [...row].forEach((ch, c) => { PHYS_COORDS[ch] = [c + PHYS_OFFSETS[r], r]; });
-});
+PHYS_ROWS.forEach((row, r) => { [...row].forEach((ch, c) => { PHYS_COORDS[ch] = [c + PHYS_OFFSETS[r], r]; }); });
 
 let activePhysKey = 'о';
 const physEls = new Map();
@@ -283,10 +244,7 @@ function updatePhysicsFocus(ch) {
   }
   near.sort((a, b) => a[1] - b[1]);
   const ro = document.getElementById('phys-readout');
-  if (ro) {
-    const list = near.map(([k, d]) => `${k}(${d.toFixed(2)})`).join(' ');
-    ro.textContent = `«${ch}» -> ${list}`;
-  }
+  if (ro) ro.textContent = `«${ch}» -> ${near.map(([k, d]) => `${k}(${d.toFixed(2)})`).join(' ')}`;
 }
 
 export function initPhysicsLab() {
@@ -297,12 +255,10 @@ export function initPhysicsLab() {
   PHYS_ROWS.forEach((row, r) => {
     const rowEl = document.createElement('div');
     rowEl.className = 'phys-row';
-    rowEl.style.paddingLeft = `${Math.round(PHYS_OFFSETS[r] * 36)}px`;
+    rowEl.style.paddingLeft = `${Math.round(PHYS_OFFSETS[r] * 34)}px`;
     [...row].forEach((ch) => {
       const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'phys-key';
-      btn.textContent = ch;
+      btn.type = 'button'; btn.className = 'phys-key'; btn.textContent = ch;
       btn.addEventListener('mouseenter', () => updatePhysicsFocus(ch));
       btn.addEventListener('click', () => updatePhysicsFocus(ch));
       rowEl.appendChild(btn);
@@ -315,34 +271,24 @@ export function initPhysicsLab() {
 
 const DUEL_SPECS = [
   {
-    id: 'yo', ru: 'всё vs все (ё-фикатор)', en: 'всё vs все (yo context)',
+    ru: 'всё vs все (ё-фикатор)', en: 'всё vs все (yo context)',
     a: { pre: 'у меня все ', word: 'хорошо', mode: 'post' },
     b: { pre: 'пришли все ', word: 'друзья', mode: 'post' },
   },
   {
-    id: 'tsya', ru: '-тся / -ться (инфинитив)', en: '-тся / -ться (grammar)',
+    ru: '-тся / -ться (инфинитив)', en: '-тся / -ться (verb form)',
     a: { pre: 'надо ', word: 'учится', mode: 'ru' },
     b: { pre: 'он ', word: 'учится', mode: 'ru' },
   },
   {
-    id: 'odet', ru: 'одеть vs надеть', en: 'одеть vs надеть (clothing)',
+    ru: 'одеть vs надеть', en: 'одеть vs надеть (clothing)',
     a: { pre: 'надо одеть ', word: 'куртку', mode: 'post' },
     b: { pre: 'надо одеть ', word: 'ребёнка', mode: 'post' },
   },
   {
-    id: 'kamp', ru: 'кампания vs компания', en: 'кампания vs компания',
+    ru: 'кампания vs компания', en: 'кампания vs компания',
     a: { pre: 'избирательная ', word: 'компания', mode: 'ru' },
     b: { pre: 'хорошая ', word: 'компания', mode: 'ru' },
-  },
-  {
-    id: 'lay', ru: 'Раскладка EN <-> RU', en: 'Bidirectional EN <-> RU',
-    a: { pre: '', word: 'ghbdtn', mode: 'layout_en' },
-    b: { pre: 'открой ', word: 'пшерги', mode: 'layout_ru' },
-  },
-  {
-    id: 'guard', ru: 'Enter Guard (секреты)', en: 'Enter Guard (secrets)',
-    a: { pre: 'мой пин 4921', word: '', mode: 'guard' },
-    b: { pre: 'встретимся завтра в 19:00', word: '', mode: 'guard' },
   },
 ];
 
@@ -352,25 +298,11 @@ function evalDuelSide(eng, side, lang) {
     const f = eng.checkPostPair(side.pre, side.word);
     if (f) return { out: f.newWord, fixed: true };
     const prev = side.pre.trim().split(/\s+/).pop() || '';
-    return { out: `${prev} ${side.word} (${lang === 'en' ? 'kept' : 'без правки'})`, fixed: false };
+    return { out: `${prev} ${side.word}`, fixed: false };
   }
-  if (side.mode === 'ru') {
-    const f = eng.ruFindFix(side.pre, side.word);
-    if (f) return { out: `${side.pre}${f.newWord}`, fixed: true };
-    return { out: `${side.pre}${side.word} (${lang === 'en' ? 'kept' : 'без правки'})`, fixed: false };
-  }
-  if (side.mode === 'layout_en') {
-    const f = eng.checkLayoutEnToRu(side.word);
-    return f ? { out: f.newWord, fixed: true } : { out: side.word, fixed: false };
-  }
-  if (side.mode === 'layout_ru') {
-    const f = eng.checkLayoutRuToEnPriority(side.word);
-    return f ? { out: `${side.pre}${f.newWord}`, fixed: true } : { out: `${side.pre}${side.word}`, fixed: false };
-  }
-  const g = eng.checkGuard(side.pre);
-  return g
-    ? { out: `HOLD (${g.reason})`, fixed: true }
-    : { out: lang === 'en' ? 'PASS (safe)' : 'PASS (безопасно)', fixed: false };
+  const f = eng.ruFindFix(side.pre, side.word);
+  if (f) return { out: `${side.pre}${f.newWord}`, fixed: true };
+  return { out: `${side.pre}${side.word}`, fixed: false };
 }
 
 let lastDuelResults = null;
@@ -397,7 +329,7 @@ export function renderDuels(eng) {
       inp.textContent = `${spec.pre}${spec.word}`;
       const out = document.createElement('div');
       out.className = 'duel-out' + (r?.fixed ? ' fixed' : '');
-      out.textContent = r ? `-> ${r.out}` : (lang === 'en' ? 'Click Run' : 'Нажми Прогнать');
+      out.textContent = r ? `→ ${r.out}` : '…';
       box.append(inp, out);
       return box;
     };
@@ -413,29 +345,21 @@ export function runDuels(eng) {
   const t0 = performance.now();
   lastDuelResults = DUEL_SPECS.map((d) => {
     const s0 = performance.now();
-    const a = evalDuelSide(eng, d.a, lang);
-    const b = evalDuelSide(eng, d.b, lang);
-    return { a, b, ms: performance.now() - s0 };
+    return { a: evalDuelSide(eng, d.a, lang), b: evalDuelSide(eng, d.b, lang), ms: performance.now() - s0 };
   });
-  const total = performance.now() - t0;
   renderDuels(eng);
   const el = document.getElementById('duels-time');
-  if (el) {
-    el.textContent = lang === 'en'
-      ? `12 live WASM checks completed in ${total.toFixed(1)} ms`
-      : `12 живых проверок WASM выполнены за ${total.toFixed(1)} мс`;
-  }
+  if (el) el.textContent = `${(performance.now() - t0).toFixed(1)} ms`;
 }
 
+// Raw, unadjusted v1.2 mega_bench_v5 scores (zero exclusions)
 const BENCH_ITEMS = [
-  { ru: 'Перестановка букв (transposition)', en: 'Adjacent letter transposition', val: 99.0, txt: '99.0%', subRu: '198 / 200 · precision 99.5% (првиет -> привет)', subEn: '198 / 200 · 99.5% precision (првиет -> привет)', ok: true },
-  { ru: 'Лишняя соседняя клавиша (extra_fat)', en: 'Adjacent fat-finger extra key', val: 97.5, txt: '97.5%', subRu: '195 / 200 · precision 98.5% (физика ЙЦУКЕН)', subEn: '195 / 200 · 98.5% precision (JCUKEN physics)', ok: true },
-  { ru: 'Одиночные опечатки (800 тестов)', en: 'Single-edit human typos (800 cases)', val: 96.4, txt: '96.4% / 97.2%', subRu: '771 / 800 recall · 97.2% precision', subEn: '771 / 800 recall · 97.2% precision', ok: true },
-  { ru: 'Все 1 000 опечаток (включая 2-edit)', en: 'All 1,000 typos (incl. hard 2-edit)', val: 94.9, txt: '94.9% / 96.1%', subRu: '949 / 1 000 recall · 96.1% prec · two_edit 89.0%', subEn: '949 / 1,000 recall · 96.1% prec · two_edit 89.0%', ok: false },
-  { ru: 'Грамматика -тся / -ться (precision)', en: '-тся / -ться grammar precision', val: 100.0, txt: '100.0%', subRu: '70.4% recall · 0 ложных правок на 250 глаголах', subEn: '70.4% recall · 0 false edits on 250 verbs', ok: true },
-  { ru: 'Авто-раскладка EN -> RU (ghbdtn)', en: 'Auto-layout EN -> RU (ghbdtn)', val: 100.0, txt: '100.0%', subRu: '250 / 250 · 0.00% ложных на английских словах', subEn: '250 / 250 · 0.00% false positives on English', ok: true },
-  { ru: 'Защита сленга, IT и мата (0% FP)', en: 'Slang, IT terms & profanity safety', val: 100.0, txt: '0.00% FP', subRu: '0.00% сленг/IT · 10/10 реальный лог защищён', subEn: '0.00% slang/IT · 10/10 real-log protected', ok: true },
-  { ru: 'Enter Guard (секреты, PIN, ключи)', en: 'Enter Guard (PINs, API keys)', val: 100.0, txt: '10 / 10', subRu: '4 КБ INT8 + локальный детектор секретов', subEn: '4 KB INT8 + local secret detector', ok: true },
+  { ru: 'Перестановка букв (200)', en: 'Letter transposition (200)', val: 99.0, txt: '99.0% / 99.5%', subRu: '198/200 recall · 1 bad', subEn: '198/200 recall · 1 bad', ok: true },
+  { ru: 'Одиночные опечатки (800)', en: 'Single-edit typos (800)', val: 96.4, txt: '96.4% / 97.2%', subRu: '771/800 recall · 22 bad', subEn: '771/800 recall · 22 bad', ok: true },
+  { ru: 'Все 1 000 опечаток (вкл. 2-edit)', en: 'All 1,000 typos (incl. 2-edit)', val: 94.9, txt: '94.9% / 96.1%', subRu: '949/1000 recall · 39 bad · 12 miss', subEn: '949/1000 recall · 39 bad · 12 miss', ok: false },
+  { ru: 'Двойные опечатки (200)', en: 'Double-edit typos (200)', val: 89.0, txt: '89.0% / 91.3%', subRu: '178/200 recall · 17 bad', subEn: '178/200 recall · 17 bad', ok: false },
+  { ru: 'Грамматика -тся / -ться (250)', en: '-тся / -ться grammar (250)', val: 100.0, txt: '70.4% / 100.0%', subRu: '176/250 recall · 0 bad', subEn: '176/250 recall · 0 bad', ok: true },
+  { ru: 'Раскладка EN → RU и сленг', en: 'EN → RU layout & slang safety', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0.275% общий clean FPR (8/2904)', subEn: '250/250 EN→RU · 0.275% raw clean FPR (8/2904)', ok: true },
 ];
 
 export function initBenchmarks() {
@@ -448,20 +372,13 @@ export function initBenchmarks() {
     item.className = 'b-item';
     const top = document.createElement('div');
     top.className = 'b-top';
-    const name = document.createElement('span');
-    name.textContent = lang === 'en' ? b.en : b.ru;
-    const val = document.createElement('b');
-    val.textContent = b.txt;
+    const name = document.createElement('span'); name.textContent = lang === 'en' ? b.en : b.ru;
+    const val = document.createElement('b'); val.textContent = b.txt;
     top.append(name, val);
-    const track = document.createElement('div');
-    track.className = 'b-track';
-    const fill = document.createElement('div');
-    fill.className = 'b-fill' + (b.ok ? ' ok' : '');
-    fill.style.width = `${b.val}%`;
+    const track = document.createElement('div'); track.className = 'b-track';
+    const fill = document.createElement('div'); fill.className = 'b-fill' + (b.ok ? ' ok' : ''); fill.style.width = `${b.val}%`;
     track.appendChild(fill);
-    const sub = document.createElement('div');
-    sub.className = 'b-sub';
-    sub.textContent = lang === 'en' ? b.subEn : b.subRu;
+    const sub = document.createElement('div'); sub.className = 'b-sub'; sub.textContent = lang === 'en' ? b.subEn : b.subRu;
     item.append(top, track, sub);
     box.appendChild(item);
   });
