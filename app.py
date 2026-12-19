@@ -330,7 +330,7 @@ class MakesSenseApp:
                 _, old_w, new_w, lang, is_layout = self._last_fix
                 self._last_fix = None
                 learned = False
-                if lang == 'ru' and not is_layout:
+                if lang == 'ru' and not is_layout and ' ' not in old_w:
                     key = old_w.lower().replace('ё', 'е')
                     self._revert_counts[key] = self._revert_counts.get(key, 0) + 1
                     if self._revert_counts[key] >= 2:

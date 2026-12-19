@@ -1,5 +1,6 @@
 mod vsyo;
 mod rank;
+mod space_fix;
 mod en_fixer;
 mod fixer;
 mod transformer;
@@ -121,6 +122,31 @@ pub extern "C" fn ms_find_fix(
     let e = unsafe { &mut *eng };
     if let Some((new_w, conf)) = e.find_fix(read_str(prefix_before), read_str(word)) {
         let res = format!("{}|{}", new_w, conf);
+        return write_out(&res, out_buf, cap);
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn ms_fix_space_pair(
+    eng: *mut RuEngine,
+    prefix_before_prev: *const c_char,
+    prev_disp: *const c_char,
+    prev_raw: *const c_char,
+    cur: *const c_char,
+    out_buf: *mut c_char,
+    cap: i32,
+) -> i32 {
+    if eng.is_null() { return 0; }
+    let e = unsafe { &mut *eng };
+    if let Some((new_pair, conf)) = crate::space_fix::fix_space_pair(
+        e,
+        read_str(prefix_before_prev),
+        read_str(prev_disp),
+        read_str(prev_raw),
+        read_str(cur),
+    ) {
+        let res = format!("{}|{}", new_pair, conf);
         return write_out(&res, out_buf, cap);
     }
     0

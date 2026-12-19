@@ -90,6 +90,7 @@ class NativeRussianEngine:
         self.last_top_next: list[tuple[str, int]] = []
         self.last_infer_ms: float = 0.0
         self.last_conf: int = 0
+        self._last_word_fix: tuple[str, str] | None = None
         self._load_user()
 
         flags = self._dll.ms_ready_flags(self._ptr)
@@ -127,6 +128,12 @@ class NativeRussianEngine:
             d.ms_vsyo.restype = ctypes.c_int
         d.ms_find_fix.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         d.ms_find_fix.restype = ctypes.c_int
+        if hasattr(d, 'ms_fix_space_pair'):
+            d.ms_fix_space_pair.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                ctypes.c_char_p, ctypes.c_int,
+            ]
+            d.ms_fix_space_pair.restype = ctypes.c_int
         d.ms_complete.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         d.ms_complete.restype = ctypes.c_int
         d.ms_ready_flags.argtypes = [ctypes.c_void_p]
@@ -221,6 +228,7 @@ class NativeRussianEngine:
         self.offering = False
         self.hold_until = 0.0
         self.hold_line = ''
+        self._last_word_fix = None
 
     def _current_word(self) -> str:
         i = len(self.line)
@@ -287,6 +295,58 @@ class NativeRussianEngine:
             rep = rep[0].upper() + rep[1:]
         return {'oldWord': old, 'newWord': rep + gap + corrected, 'conf': 99}
 
+    def _check_space_pair(self, w: str) -> dict | None:
+        if not hasattr(self._dll, 'ms_fix_space_pair'):
+            return None
+        prefix = self.line[:-len(w)]
+        if not prefix.endswith(' '):
+            return None
+        before = prefix.rstrip(' ')
+        gap = prefix[len(before):]
+        if gap != ' ' or not before:
+            return None
+        prev_disp = ''
+        prev_raw = ''
+        pref_before_prev = ''
+        if self._last_word_fix:
+            raw_old, fixed_new = self._last_word_fix
+            if before.endswith(fixed_new) and (len(before) == len(fixed_new) or not is_ru_char(before[len(before) - len(fixed_new) - 1])):
+                prev_disp = fixed_new
+                prev_raw = raw_old
+                pref_before_prev = before[:-len(fixed_new)]
+        if not prev_disp:
+            i = len(before)
+            while i > 0 and is_ru_char(before[i - 1]):
+                i -= 1
+            prev_disp = before[i:]
+            prev_raw = prev_disp
+            pref_before_prev = before[:i]
+        if not prev_disp:
+            return None
+        if self.memory and self.memory.is_known_personal(_norm(w)):
+            return None
+        t0 = time.perf_counter()
+        n = self._dll.ms_fix_space_pair(
+            self._ptr,
+            pref_before_prev.encode('utf-8'),
+            prev_disp.encode('utf-8'),
+            prev_raw.encode('utf-8'),
+            w.encode('utf-8'),
+            self._buf,
+            256,
+        )
+        self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
+        if n > 0:
+            raw = self._buf.value.decode('utf-8', errors='ignore')
+            if '|' in raw:
+                new_pair, conf_s = raw.rsplit('|', 1)
+                if prev_disp.isupper() and w.isupper():
+                    new_pair = new_pair.upper()
+                elif prev_disp[0].isupper():
+                    new_pair = new_pair[0].upper() + new_pair[1:]
+                return {'oldWord': prev_disp + gap + w, 'newWord': new_pair, 'conf': int(conf_s)}
+        return None
+
     @_serialized
     def on_char(self, ch: str) -> dict:
         self.offering = False
@@ -296,17 +356,23 @@ class NativeRussianEngine:
         if ch == ' ':
             w = self._current_word()
             if w:
-                fix = self._find_fix(w)
-                if fix and w.isupper():
-                    fix['newWord'] = fix['newWord'].upper()
-                elif fix and w[0].isupper():
-                    fix['newWord'] = fix['newWord'][0].upper() + fix['newWord'][1:]
-                corrected = fix['newWord'] if fix else w
-                pair = self._check_post_pair(w, corrected)
-                if pair:
-                    if fix:
-                        pair['conf'] = min(pair['conf'], fix['conf'])
-                    fix = pair
+                space_fix = self._check_space_pair(w)
+                if space_fix:
+                    fix = space_fix
+                    self._last_word_fix = None
+                else:
+                    fix = self._find_fix(w)
+                    if fix and w.isupper():
+                        fix['newWord'] = fix['newWord'].upper()
+                    elif fix and w[0].isupper():
+                        fix['newWord'] = fix['newWord'][0].upper() + fix['newWord'][1:]
+                    corrected = fix['newWord'] if fix else w
+                    self._last_word_fix = (w, corrected) if fix else None
+                    pair = self._check_post_pair(w, corrected)
+                    if pair:
+                        if fix:
+                            pair['conf'] = min(pair['conf'], fix['conf'])
+                        fix = pair
                 final_w = fix['newWord'] if fix else w
                 if fix:
                     old_len = len(fix['oldWord'])
@@ -315,6 +381,8 @@ class NativeRussianEngine:
                     parts = self.line.strip().split()
                     prev_w = parts[-2] if len(parts) >= 2 else ''
                     self.memory.observe(prev_w, parts[-1] if parts else final_w, fixed=bool(fix))
+            else:
+                self._last_word_fix = None
             self.line = (self.line + ' ')[-128:]
         else:
             self.line = (self.line + ch)[-128:]
@@ -426,6 +494,7 @@ class NativeEnglishEngine:
         self.offering = False
         self.hold_until = 0.0
         self.hold_line = ''
+        self._last_word_fix = None
 
     def _current_word(self) -> str:
         i = len(self.line) - 1

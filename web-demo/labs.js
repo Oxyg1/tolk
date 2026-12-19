@@ -13,6 +13,7 @@ export const I18N = {
     c_tab: 'Фраза по Tab',
     c_guard: 'Enter Guard',
     c_gh: 'пшерги → github',
+    c_sp: 'знае тгде → знает где',
     c_yo: 'всё vs все',
     c_en: 'English AI',
     btn_opts: 'Настройки',
@@ -59,6 +60,7 @@ export const I18N = {
     c_tab: 'Tab phrase',
     c_guard: 'Enter Guard',
     c_gh: 'пшерги → github',
+    c_sp: 'знае тгде → знает где',
     c_yo: 'всё vs все',
     c_en: 'English AI',
     btn_opts: 'Options',
@@ -352,15 +354,15 @@ export function runDuels(eng) {
   if (el) el.textContent = `${(performance.now() - t0).toFixed(1)} ms`;
 }
 
-// Verified v1.4 Windows x64 benchmarks (bench_quality.py, bench_double.py, bench_vsyo.py, mega_bench_v5.py)
+// Verified v1.5 Windows x64 benchmarks (bench_quality.py, bench_space_shift.py, bench_double.py, mega_bench_v5.py)
 const BENCH_ITEMS = [
   { ru: 'Опечатки (3 000 кейсов)', en: 'Typos (3,000 cases)', val: 95.43, txt: '95.4% / 97.2%', subRu: '2 863/3 000 recall · 97.15% precision · 84 неверных', subEn: '2,863/3,000 recall · 97.15% precision · 84 wrong', ok: true },
-  { ru: 'Пропуск буквы (600)', en: 'Missing letter (600)', val: 95.83, txt: '95.8% / 97.3%', subRu: '575/600 recall · 16 неверных', subEn: '575/600 recall · 16 wrong', ok: true },
+  { ru: 'Сдвиг и разрыв пробела (600)', en: 'Shifted & split spaces (600)', val: 97.0, txt: '97.0% · 0% FP', subRu: 'влево 97.0% · вправо 99.5% · разрыв 94.5% · 0/2 052 FP', subEn: 'left 97.0% · right 99.5% · split 94.5% · 0/2,052 FP', ok: true },
   { ru: 'Склеенные пробелы (800)', en: 'Missing space (800)', val: 95.00, txt: '95.0% / 97.2%', subRu: '760/800 recall · 97.19% precision', subEn: '760/800 recall · 97.19% precision', ok: true },
   { ru: 'Сложные 2-edit, 8+ букв (1 600)', en: 'Hard nonadjacent 2-edit (1,600)', val: 80.25, txt: '80.3% / 88.0%', subRu: '1 284/1 600 (было 0.63%) · две соседние: 88.8% / 97.0%', subEn: '1,284/1,600 (was 0.63%) · two adj subs: 88.8% / 97.0%', ok: true },
   { ru: 'Грамматика -тся / -ться', en: '-тся / -ться grammar', val: 91.5, txt: '91.5% / 100%', subRu: '194/212 контекст. recall · 0 ложных правок', subEn: '194/212 contextual recall · 0 false edits', ok: true },
   { ru: 'Контекст «всё / все» и Enter Guard', en: 'Context всё/все & Enter Guard', val: 80.4, txt: '72.0% · 80.4%', subRu: 'всё: 0/491 FP на мн.ч. · Guard: 80.4% recall / 0.00% FP', subEn: 'всё: 0/491 plural FP · Guard: 80.4% recall / 0.00% FP', ok: true },
-  { ru: 'Раскладка EN → RU и чистый текст', en: 'EN → RU layout & clean text', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0/2904 ложных · подсказки 1.2 мс', subEn: '250/250 EN→RU · 0/2904 false edits · 1.2 ms hints', ok: true },
+  { ru: 'Раскладка EN → RU и чистый текст', en: 'EN → RU layout & clean text', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0/2 938 ложных · подсказки 1.2 мс', subEn: '250/250 EN→RU · 0/2,938 false edits · 1.2 ms hints', ok: true },
 ];
 
 export function initBenchmarks() {

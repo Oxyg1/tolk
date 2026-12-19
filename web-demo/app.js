@@ -32,6 +32,7 @@ let kbMode = 'top3';
 let currentLang = 'ru';
 let curSug = null;
 let lastInspect = null;
+let lastWordFix = null;
 let guardHoldText = null;
 let guardHoldUntil = 0;
 let pauseTimer = null;
@@ -303,6 +304,7 @@ function handleSpace() {
     const lay = layRuEn || layEnRu;
 
     if (lay) {
+      lastWordFix = null;
       newBefore = before.slice(0, before.length - rawW.length) + lay.newWord;
       finalW = lay.newWord; currentLang = lay.targetLang;
       langBadge.textContent = currentLang.toUpperCase();
@@ -311,15 +313,27 @@ function handleSpace() {
       renderDuelBox({ kind: 'layout', winner: lay.newWord, cands: [{ w: lay.newWord, eb: 3.0, core: 0, phr: 0, prob: 0.98 }, { w: rawW, eb: 0, core: -9, phr: 0, prob: 0.02 }] }, layRuEn ? 'RU→EN' : 'EN→RU');
       highlightPipeline(['input', 'layout']);
     } else if (eng.opts.autofix && (hasRu || hasEn)) {
-      const fix = hasRu ? eng.ruFindFix(beforeW, rawW) : eng.enFindFix(beforeW, rawW);
-      if (hasRu) { const insp = eng.inspectFix(beforeW, rawW); if (insp?.cands?.length) renderDuelBox(insp); }
-      if (fix && fix.newWord !== rawW) {
-        newBefore = before.slice(0, before.length - rawW.length) + fix.newWord;
-        finalW = fix.newWord; fixedLabel = `${rawW} → ${fix.newWord}`;
-        setEvent('fix', 'FIX', `${fixedLabel} (${fix.conf}% · ${fix.ms.toFixed(1)} ms)`);
+      const spFix = hasRu ? eng.ruFixSpacePair(beforeW, lastWordFix, rawW) : null;
+      if (spFix) {
+        lastWordFix = null;
+        newBefore = before.slice(0, before.length - spFix.oldWord.length) + spFix.newWord;
+        finalW = spFix.newWord; fixedLabel = `${spFix.oldWord} → ${spFix.newWord}`;
+        setEvent('fix', 'SPACE', `${fixedLabel} (${spFix.conf}% · ${spFix.ms.toFixed(1)} ms)`);
+        renderDuelBox({ kind: 'space', winner: spFix.newWord, cands: [{ w: spFix.newWord, eb: 2.6, core: 0, phr: 0, prob: spFix.conf / 100 }, { w: spFix.oldWord, eb: 0, core: -9, phr: 0, prob: 1 - spFix.conf / 100 }] }, 'SPACE');
         highlightPipeline(['input', 'hash', 'physics', 'neural']);
       } else {
-        highlightPipeline(['input', 'hash']);
+        const fix = hasRu ? eng.ruFindFix(beforeW, rawW) : eng.enFindFix(beforeW, rawW);
+        if (hasRu) { const insp = eng.inspectFix(beforeW, rawW); if (insp?.cands?.length) renderDuelBox(insp); }
+        if (fix && fix.newWord !== rawW) {
+          newBefore = before.slice(0, before.length - rawW.length) + fix.newWord;
+          finalW = fix.newWord; fixedLabel = `${rawW} → ${fix.newWord}`;
+          lastWordFix = [rawW, fix.newWord];
+          setEvent('fix', 'FIX', `${fixedLabel} (${fix.conf}% · ${fix.ms.toFixed(1)} ms)`);
+          highlightPipeline(['input', 'hash', 'physics', 'neural']);
+        } else {
+          lastWordFix = null;
+          highlightPipeline(['input', 'hash']);
+        }
       }
     }
 

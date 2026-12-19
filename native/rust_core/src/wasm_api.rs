@@ -108,6 +108,23 @@ pub extern "C" fn wasm_ru_find_fix(p_ptr: *const u8, p_len: usize, w_ptr: *const
 }
 
 #[no_mangle]
+pub extern "C" fn wasm_ru_fix_space_pair(
+    pp_ptr: *const u8, pp_len: usize,
+    pd_ptr: *const u8, pd_len: usize,
+    pr_ptr: *const u8, pr_len: usize,
+    c_ptr: *const u8, c_len: usize,
+) -> u32 {
+    let pref = str_from(pp_ptr, pp_len);
+    let pd = str_from(pd_ptr, pd_len);
+    let pr = str_from(pr_ptr, pr_len);
+    let cur = str_from(c_ptr, c_len);
+    if let Some((nw, conf)) = crate::space_fix::fix_space_pair(eng_mut(), pref, pd, pr, cur) {
+        return set_res(&format!("{}|{}", nw, conf));
+    }
+    set_res("")
+}
+
+#[no_mangle]
 pub extern "C" fn wasm_ru_complete(l_ptr: *const u8, l_len: usize, w_ptr: *const u8, w_len: usize) -> u32 {
     let line_s = str_from(l_ptr, l_len);
     let w_s = str_from(w_ptr, w_len);

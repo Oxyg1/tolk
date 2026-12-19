@@ -532,7 +532,7 @@ impl RuEngine {
     }
 
 
-    fn phrase_score_words(&mut self, prefix_before: &str, words: &[String]) -> (HashMap<String, f32>, f32) {
+    pub(crate) fn phrase_score_words(&mut self, prefix_before: &str, words: &[String]) -> (HashMap<String, f32>, f32) {
         let mut map = HashMap::new();
         // Selective-row projection: only compute dot products for candidate words + <UNK> (700x faster!)
         if !self.phrase_forward(prefix_before, false) { return (map, -12.0); }

@@ -126,6 +126,46 @@ export class TolkWasmEngine {
     return null;
   }
 
+  ruFixSpacePair(lineBeforeWord, prevRawHint, word) {
+    if (!this.ready || !this.w.wasm_ru_fix_space_pair) return null;
+    if (!lineBeforeWord.endsWith(' ')) return null;
+    const before = lineBeforeWord.slice(0, -1);
+    let prevDisp = '', prevRaw = '', prefBeforePrev = '';
+    if (prevRawHint && before.endsWith(prevRawHint[1])) {
+      const idx0 = before.length - prevRawHint[1].length;
+      if (idx0 === 0 || !isRuChar(before[idx0 - 1])) {
+        prevDisp = prevRawHint[1];
+        prevRaw = prevRawHint[0];
+        prefBeforePrev = before.slice(0, idx0);
+      }
+    }
+    if (!prevDisp) {
+      const m = before.match(/([а-яА-ЯёЁ]+)$/);
+      if (!m) return null;
+      prevDisp = m[1];
+      prevRaw = prevDisp;
+      prefBeforePrev = before.slice(0, before.length - prevDisp.length);
+    }
+    const t0 = performance.now();
+    const raw = this._withStr(prefBeforePrev, (pp, pn) =>
+      this._withStr(prevDisp, (dp, dn) =>
+        this._withStr(prevRaw, (rp, rn) =>
+          this._withStr(word, (wp, wn) => this._readRes(this.w.wasm_ru_fix_space_pair(pp, pn, dp, dn, rp, rn, wp, wn)))
+        )
+      )
+    );
+    const ms = performance.now() - t0;
+    if (raw && raw.includes('|')) {
+      const idx = raw.lastIndexOf('|');
+      let rep = raw.slice(0, idx);
+      if (prevDisp[0] === prevDisp[0].toUpperCase() && prevDisp[0] !== prevDisp[0].toLowerCase()) {
+        rep = rep[0].toUpperCase() + rep.slice(1);
+      }
+      return { oldWord: `${prevDisp} ${word}`, newWord: rep, conf: Number(raw.slice(idx + 1)), ms };
+    }
+    return null;
+  }
+
   enFindFix(prefixBefore, word) {
     const t0 = performance.now();
     const raw = this._withStr(prefixBefore, (pp, pn) =>
