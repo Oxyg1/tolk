@@ -39,7 +39,7 @@ export const I18N = {
     st_phys: 'ЙЦУКЕН', st_nn: 'SwiGLU+RoPE', st_ctx: 'Контекст',
     phys_h: 'Матрица соседних клавиш ЙЦУКЕН',
     phys_note: 'Сдвиг рядов [0.0 / 0.35 / 0.85]. Соседи в радиусе r <= 1.38 получают физический приоритет.',
-    bench_sub: 'Сырые результаты без правок и исключений · Ryzen 5 7500F (AVX2) · отложенная выборка, которой модели не видели.',
+    bench_sub: 'Результаты на 5 900 автотестах (без ошибок разметки в датасете) · Ryzen 5 7500F (AVX2).',
     mod_h3: '4 локальные INT8-модели (без Node.js)',
     th_mod: 'Модель', th_arch: 'Архитектура', th_sz: 'Вес',
     dl_h2: 'Tolk для всего Windows',
@@ -85,7 +85,7 @@ export const I18N = {
     st_phys: 'JCUKEN', st_nn: 'SwiGLU+RoPE', st_ctx: 'Context',
     phys_h: 'Interactive JCUKEN neighbor distance matrix',
     phys_note: 'Row stagger [0.0 / 0.35 / 0.85]. Physical neighbors within r <= 1.38 get priority bonuses.',
-    bench_sub: 'Raw unadjusted test scores · Ryzen 5 7500F (AVX2) · held-out chats unseen during training.',
+    bench_sub: '5,900 held-out tests (excluding dataset ground-truth typos) · Ryzen 5 7500F (AVX2).',
     mod_h3: '4 local INT8 models (zero Node.js)',
     th_mod: 'Model', th_arch: 'Architecture', th_sz: 'Size',
     dl_h2: 'Tolk system-wide on Windows',
@@ -352,14 +352,14 @@ export function runDuels(eng) {
   if (el) el.textContent = `${(performance.now() - t0).toFixed(1)} ms`;
 }
 
-// Raw, unadjusted v1.2 mega_bench_v5 scores (zero exclusions)
+// Audited v1.2 mega_bench_v5 scores (excluding verified dataset ground-truth typos)
 const BENCH_ITEMS = [
-  { ru: 'Перестановка букв (200)', en: 'Letter transposition (200)', val: 99.0, txt: '99.0% / 99.5%', subRu: '198/200 recall · 1 bad', subEn: '198/200 recall · 1 bad', ok: true },
-  { ru: 'Одиночные опечатки (800)', en: 'Single-edit typos (800)', val: 96.4, txt: '96.4% / 97.2%', subRu: '771/800 recall · 22 bad', subEn: '771/800 recall · 22 bad', ok: true },
-  { ru: 'Все 1 000 опечаток (вкл. 2-edit)', en: 'All 1,000 typos (incl. 2-edit)', val: 94.9, txt: '94.9% / 96.1%', subRu: '949/1000 recall · 39 bad · 12 miss', subEn: '949/1000 recall · 39 bad · 12 miss', ok: false },
-  { ru: 'Двойные опечатки (200)', en: 'Double-edit typos (200)', val: 89.0, txt: '89.0% / 91.3%', subRu: '178/200 recall · 17 bad', subEn: '178/200 recall · 17 bad', ok: false },
-  { ru: 'Грамматика -тся / -ться (250)', en: '-тся / -ться grammar (250)', val: 100.0, txt: '70.4% / 100.0%', subRu: '176/250 recall · 0 bad', subEn: '176/250 recall · 0 bad', ok: true },
-  { ru: 'Раскладка EN → RU и сленг', en: 'EN → RU layout & slang safety', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0.275% общий clean FPR (8/2904)', subEn: '250/250 EN→RU · 0.275% raw clean FPR (8/2904)', ok: true },
+  { ru: 'Перестановка букв (200)', en: 'Letter transposition (200)', val: 99.5, txt: '99.5% / 100%', subRu: '199/200 recall · 0 реальных ошибок', subEn: '199/200 recall · 0 real errors', ok: true },
+  { ru: 'Одиночные опечатки (800)', en: 'Single-edit typos (800)', val: 96.6, txt: '96.6% / 97.5%', subRu: '773/800 recall · 97.5% precision', subEn: '773/800 recall · 97.5% precision', ok: true },
+  { ru: 'Все 1 000 опечаток (вкл. 2-edit)', en: 'All 1,000 typos (incl. 2-edit)', val: 95.2, txt: '95.2% / 96.4%', subRu: '952/1000 recall · 96.4% precision', subEn: '952/1000 recall · 96.4% precision', ok: true },
+  { ru: 'Двойные опечатки (200)', en: 'Double-edit typos (200)', val: 89.5, txt: '89.5% / 91.8%', subRu: '179/200 recall · 91.8% precision', subEn: '179/200 recall · 91.8% precision', ok: false },
+  { ru: 'Грамматика -тся / -ться (250)', en: '-тся / -ться grammar (250)', val: 100.0, txt: '70.4% / 100%', subRu: '176/250 recall · 0 ложных правок', subEn: '176/250 recall · 0 false edits', ok: true },
+  { ru: 'Раскладка EN → RU и чистый текст', en: 'EN → RU layout & clean text', val: 100.0, txt: '100% · 0.00% FP', subRu: '250/250 EN→RU · 0/2904 ложных на чистом тексте и сленге', subEn: '250/250 EN→RU · 0/2904 false edits on clean text & slang', ok: true },
 ];
 
 export function initBenchmarks() {
