@@ -184,6 +184,8 @@ class MakesSenseApp:
         self._ctx_gen = 0
         self._pending_timers: list[threading.Timer] = []
         self._revert_counts: dict[str, int] = {}
+        self._pending_learn: tuple[float, str] | None = None
+        self._recent_fix_times: dict[str, list[float]] = {}
 
     def _record(self, msg: str) -> None:
         log(msg)
@@ -368,6 +370,7 @@ class MakesSenseApp:
             return False
 
         if vk == VK_RETURN:
+            self._commit_pending_learn()
             guard_on = bool(self.cfg.get('guard', True)) and not shift
             if self._lang == 'ru':
                 res = self.ru.on_enter(guard_enabled=guard_on)
@@ -389,20 +392,27 @@ class MakesSenseApp:
             return False
 
         if vk == VK_BACK:
-            # Revert ONLY if Backspace is pressed immediately after the fix (no new chars typed!)
-            if self._last_fix and not self._raw_token and (time.monotonic() - self._last_fix[0]) < 3.5:
+            # Revert ONLY if Backspace is pressed right after the fix (no new chars typed!)
+            if self._last_fix and not self._raw_token and (time.monotonic() - self._last_fix[0]) < 5.0:
                 _, old_w, new_w, lang, is_layout, delim = self._last_fix
                 self._last_fix = None
                 learned = False
                 if lang == 'ru' and not is_layout and ' ' not in old_w:
                     key = old_w.lower().replace('ё', 'е')
                     self._revert_counts[key] = self._revert_counts.get(key, 0) + 1
-                    if self._revert_counts[key] >= 2:
+                    prior_fixes = len(self._recent_fix_times.get(key, []))
+                    if self._revert_counts[key] >= 2 or prior_fixes >= 2:
                         self.ru.learn_word(old_w)
                         learned = True
+                        self._pending_learn = None
+                    else:
+                        self._pending_learn = (time.monotonic(), old_w)
                 self._schedule(0.008, self._revert_fix, old_w, new_w, is_layout, learned, delim)
                 return True
             self._last_fix = None
+            # Second Backspace after a revert means the user is deleting the typo manually — don't learn it!
+            if self._pending_learn and (time.monotonic() - self._pending_learn[0]) < 3.0:
+                self._pending_learn = None
             cur_buf = self.ru.line if self._lang == 'ru' else self.en.line
             if not cur_buf:
                 # Backspacing into unknown text to the left of our buffer: don't autofix partial tail!
@@ -430,6 +440,7 @@ class MakesSenseApp:
 
         # Any new character typed immediately cancels the pending Backspace-undo of the previous fix!
         self._last_fix = None
+        self._commit_pending_learn()
 
         is_delim = ch in (' ', ',', '.', '!', '?', ';', ':')
         if self._dirty_word:
@@ -560,6 +571,15 @@ class MakesSenseApp:
         time.sleep(0.15)
         set_clipboard_text(old_clip)
 
+    def _commit_pending_learn(self) -> None:
+        if not self._pending_learn:
+            return
+        _, old_w = self._pending_learn
+        self._pending_learn = None
+        if len(old_w) >= 3 and ' ' not in old_w:
+            self.ru.ignore_session_word(old_w)
+            self._record(f'SESSION_IGNORE (ru): {old_w}')
+
     def _apply_fix(self, old_word: str, new_word: str, conf: int, delim: str = ' ') -> None:
         if old_word and len(old_word) >= 2 and old_word.isupper():
             new_word = new_word.upper()
@@ -567,7 +587,18 @@ class MakesSenseApp:
             new_word = new_word[0].upper() + new_word[1:]
         self.stats['fixed'] += 1
         self._record(f'FIX ({self._lang}): {old_word} -> {new_word} ({conf}%)')
-        self._last_fix = (time.monotonic(), old_word, new_word, self._lang, False, delim)
+        now_m = time.monotonic()
+        self._last_fix = (now_m, old_word, new_word, self._lang, False, delim)
+        # Anti-fight: if user immediately retypes the exact same word (<12s) or 3x in 2min, back off!
+        if self._lang == 'ru' and ' ' not in old_word and len(old_word) >= 3:
+            key = old_word.lower().replace('ё', 'е')
+            ts_list = [t for t in self._recent_fix_times.get(key, []) if now_m - t < 120.0]
+            ts_list.append(now_m)
+            self._recent_fix_times[key] = ts_list
+            fast_repeat = len(ts_list) >= 2 and (ts_list[-1] - ts_list[-2]) < 12.0
+            if fast_repeat or len(ts_list) >= 3:
+                self.ru.ignore_session_word(old_word)
+                self._record(f'ANTI_FIGHT (ru): backing off {old_word!r}')
         self.rgb.pulse_fix()
         send_backspaces(len(old_word))
         send_text(new_word + delim)

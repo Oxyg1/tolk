@@ -88,6 +88,7 @@ pub fn is_phonetic_pair(a: char, b: char) -> bool {
         | ('д', 'т') | ('т', 'д') | ('г', 'к') | ('к', 'г')
         | ('з', 'с') | ('с', 'з') | ('ж', 'ш') | ('ш', 'ж')
         | ('о', 'а') | ('а', 'о') | ('е', 'и') | ('и', 'е')
+        | ('и', 'ы') | ('ы', 'и')
     )
 }
 
@@ -108,8 +109,8 @@ fn build_adj() -> HashMap<char, Vec<char>> {
         }
         map.insert(ch, v);
     }
-    // Add classic Russian phonetic confusion pairs (e.g. своткать -> сфоткать)
-    for &(a, b) in &[('ф', 'в'), ('б', 'п'), ('д', 'т'), ('г', 'к'), ('з', 'с'), ('ж', 'ш'), ('о', 'а'), ('е', 'и')] {
+    // Add classic Russian phonetic confusion pairs (e.g. своткать -> сфоткать, приёми -> приёмы)
+    for &(a, b) in &[('ф', 'в'), ('б', 'п'), ('д', 'т'), ('г', 'к'), ('з', 'с'), ('ж', 'ш'), ('о', 'а'), ('е', 'и'), ('и', 'ы')] {
         let ea = map.entry(a).or_default();
         if !ea.contains(&b) { ea.push(b); }
         let eb = map.entry(b).or_default();
@@ -863,8 +864,12 @@ impl RuEngine {
                 let fr = self.freq_of(&d1);
                 let is_dup = (i > 0 && chars[i] == chars[i - 1]) || (i + 1 < n && chars[i] == chars[i + 1]);
                 let is_fat = (i > 0 && is_adj(chars[i], chars[i - 1])) || (i + 1 < n && is_adj(chars[i], chars[i + 1]));
+                let is_bounce = i >= 2 && chars[i] == chars[i - 2] && self.raw_freq(&d1) >= 1500;
                 if is_dup { add(&mut cands, d1, (fr as f32) * 5.0, fr, 2.6); }
                 else if is_fat { add(&mut cands, d1, (fr as f32) * 2.5, fr, 1.4); }
+                else if is_bounce || (n == 4 && self.raw_freq(&d1) >= 5000) {
+                    add(&mut cands, d1, (fr as f32) * 2.2, fr, 1.25);
+                }
                 else { add(&mut cands, d1, (fr as f32) * 1.4, fr, if n >= 6 { 0.95 } else { 0.45 }); }
             }
         }
@@ -922,6 +927,17 @@ impl RuEngine {
                     (fa, 50000u32, eb_tr)
                 } else {
                     if !self.is_valid(&a) || !self.is_valid(&b) { continue; }
+                    if matches!(b.as_str(), "ка" | "либо" | "нибудь" | "таки") { continue; }
+                    if matches!(
+                        a.as_str(),
+                        "моно" | "мини" | "макси" | "мега" | "ультра" | "гипер" | "супер"
+                        | "квази" | "псевдо" | "анти" | "авто" | "мото" | "вело" | "видео"
+                        | "аудио" | "фото" | "радио" | "теле" | "кибер" | "нейро" | "крипто"
+                        | "микро" | "макро" | "мульти" | "поли" | "био" | "гео" | "эко"
+                        | "прото" | "мета" | "пост"
+                    ) {
+                        continue;
+                    }
                     let fa = self.raw_freq(&a);
                     let fb = self.raw_freq(&b);
                     let ok_pair = if i == 2 {
@@ -951,7 +967,21 @@ impl RuEngine {
                 let cc: Vec<char> = cand.chars().collect();
                 if dl2(&chars, &cc) == 2 {
                     let fr = self.freq_of(cand);
-                    add(&mut cands, cand.clone(), (fr as f32) * 1.1, fr, -1.0);
+                    // Double disjoint adjacent transposition (e.g. преовм -> первом)
+                    let mut dbl_swap = false;
+                    if chars.len() == cc.len() {
+                        let diffs: Vec<usize> = (0..chars.len()).filter(|&k| chars[k] != cc[k]).collect();
+                        if diffs.len() == 4
+                            && diffs[1] == diffs[0] + 1
+                            && diffs[3] == diffs[2] + 1
+                            && chars[diffs[0]] == cc[diffs[1]] && chars[diffs[1]] == cc[diffs[0]]
+                            && chars[diffs[2]] == cc[diffs[3]] && chars[diffs[3]] == cc[diffs[2]]
+                        {
+                            dbl_swap = true;
+                        }
+                    }
+                    let eb_an = if dbl_swap { 0.62 } else { -1.0 };
+                    add(&mut cands, cand.clone(), (fr as f32) * if dbl_swap { 2.0 } else { 1.1 }, fr, eb_an);
                 }
             }
         }
@@ -1423,9 +1453,20 @@ impl RuEngine {
                 }
             }
         }
-        let chosen = crate::rank::choose(&ranked);
+        let mut chosen = crate::rank::choose(&ranked);
         if track_ambig {
             self.cur_ambig = crate::right_ctx::build_pending(prefix_before, &low, &ranked, &chosen);
+        }
+        if let Some((ref mut fixed, _)) = chosen {
+            let force_eyo = raw_low.contains('ё');
+            if (self.eyo_enabled || force_eyo) && !fixed.contains(' ') {
+                let saved = self.eyo_enabled;
+                if force_eyo { self.eyo_enabled = true; }
+                if let Some((yo_w, _)) = self.check_eyo(prefix_before, fixed) {
+                    *fixed = yo_w;
+                }
+                self.eyo_enabled = saved;
+            }
         }
         chosen
     }
@@ -1507,6 +1548,15 @@ impl RuEngine {
 
         pool.retain(|(w, _, fr, eb)| solo_ok(w, self.raw_freq(w), *fr, *eb));
         if pool.len() <= 1 {
+            if let Some((ref w, _, _, _)) = pool.first() {
+                if w.contains(' ') && self.core.is_some() {
+                    let pair = vec![low.to_string(), w.clone()];
+                    let sc = self.core_score_candidates(prefix_before, &pair);
+                    if sc[1] - sc[0] < 1.2 {
+                        return Vec::new();
+                    }
+                }
+            }
             return pool.into_iter().map(|(word, _, _, edit)| Candidate {
                 word, edit, core: 0.0, phrase: 0.0, probability: 1.0,
             }).collect();

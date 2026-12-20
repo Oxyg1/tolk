@@ -116,8 +116,10 @@ fn collect_from_joined(
         if !is_valid_tok(eng, &a) || !is_valid_tok(eng, &b) { continue; }
         let fa = tok_freq(eng, &a);
         let fb = tok_freq(eng, &b);
-        if a.chars().count() == 2 && fa < 30 { continue; }
-        if b.chars().count() == 2 && fb < 30 { continue; }
+        if a.chars().count() == 2 && fa < 150 { continue; }
+        if b.chars().count() == 2 && fb < 150 { continue; }
+        if a.chars().count() == 3 && fa < 35 { continue; }
+        if b.chars().count() == 3 && fb < 35 { continue; }
         if fa == 0 && fb == 0 { continue; }
         let min_f = fa.min(fb);
         if !orig_broken && !from_raw && min_f < 100 { continue; }
@@ -130,6 +132,40 @@ fn collect_from_joined(
             min_freq: min_f,
         });
     }
+}
+
+fn quick_fix_len3(eng: &RuEngine, w: &str) -> Option<String> {
+    let chars: Vec<char> = w.chars().collect();
+    if chars.len() != 3 { return None; }
+    let mut best: Option<(String, u32)> = None;
+    let mut consider = |cand: &str| {
+        if eng.is_valid(cand) {
+            let fr = eng.raw_freq(cand);
+            if fr >= 1500 && best.as_ref().map_or(true, |b| fr > b.1) {
+                best = Some((cand.to_string(), fr));
+            }
+        }
+    };
+    let mut buf = String::with_capacity(12);
+    for i in 0..2 {
+        if chars[i] != chars[i + 1] {
+            buf.clear();
+            for &c in &chars[..i] { buf.push(c); }
+            buf.push(chars[i + 1]); buf.push(chars[i]);
+            for &c in &chars[i + 2..] { buf.push(c); }
+            consider(&buf);
+        }
+    }
+    for i in 0..=3 {
+        for &ch in &crate::fixer::RU_ALPHA {
+            buf.clear();
+            for &c in &chars[..i] { buf.push(c); }
+            buf.push(ch);
+            for &c in &chars[i..] { buf.push(c); }
+            consider(&buf);
+        }
+    }
+    best.map(|x| x.0)
 }
 
 pub fn fix_space_pair(
@@ -186,10 +222,23 @@ pub fn fix_space_pair(
     }
     if cands.is_empty() { return None; }
 
-    // If prev is valid and cur is broken, check single-word fix for cur so we compete fairly against it
-    let alt_single = if p_ok && !c_ok && !prev_was_fixed {
+    // Compete fairly against single-word fixes on EITHER side (p_ok && !c_ok OR !p_ok && c_ok)
+    let alt_single: Option<(String, String)> = if p_ok && !c_ok && !prev_was_fixed {
         let pref_c = format!("{}{} ", prefix_before_prev, p);
-        eng.find_fix_stateless(&pref_c, &c).map(|(nw, _)| format!("{} {}", p, nw))
+        let p_h = p.split_once(' ').map_or(p.as_str(), |x| x.0).to_string();
+        eng.find_fix_stateless(&pref_c, &c).map(|(nw, _)| (format!("{} {}", p, nw), p_h))
+    } else if !p_ok && c_ok && !prev_was_fixed {
+        let p_fix = if p_len >= 4 {
+            eng.find_fix_stateless(prefix_before_prev, &p).map(|(nw, _)| nw)
+        } else if p_len == 3 {
+            quick_fix_len3(eng, &p)
+        } else {
+            None
+        };
+        p_fix.map(|nw| {
+            let h = nw.split_once(' ').map_or(nw.as_str(), |x| x.0).to_string();
+            (format!("{} {}", nw, c), h)
+        })
     } else {
         None
     };
@@ -198,28 +247,42 @@ pub fn fix_space_pair(
     eval_strs.push(orig_text.clone());
     eval_strs.push(p.clone());
     for sc in &cands { eval_strs.push(sc.text.clone()); }
-    if let Some(ref alt) = alt_single { eval_strs.push(alt.clone()); }
+    if let Some((ref alt, _)) = alt_single { eval_strs.push(alt.clone()); }
 
     let lm = eng.core_score_candidates(prefix_before_prev, &eval_strs);
-    let p_head = p.split_once(' ').map_or(p.as_str(), |x| x.0).to_string();
-    let mut heads: Vec<String> = Vec::with_capacity(cands.len() + 2);
-    heads.push(p_head.clone());
-    for sc in &cands { heads.push(sc.first_word.clone()); }
-    let (ph, ph_unk) = eng.phrase_score_words(prefix_before_prev, &heads);
-    let ph_of = |w: &str| if ph.is_empty() { 0.0 } else { 0.35 * ph.get(w).copied().unwrap_or(ph_unk) };
-
     let orig_core = lm[0];
     let prev_core = lm[1];
     let c_cond_lp = orig_core - prev_core;
-    let orig_score = orig_core + ph_of(&p_head);
-    let alt_score = alt_single.as_ref().map(|_| lm[2 + cands.len()] + ph_of(&p_head));
+
+    let (orig_ph, cand_ph, alt_ph): (f32, Vec<f32>, f32) = if eng.use_pro && eng.phrase_pro.is_some() {
+        let ps = eng.phrase_pro.as_mut().unwrap().score_candidates(prefix_before_prev, &eval_strs);
+        let o_p = 0.35 * ps[0];
+        let c_p: Vec<f32> = (0..cands.len()).map(|i| 0.35 * ps[2 + i]).collect();
+        let a_p = if alt_single.is_some() { 0.35 * ps[2 + cands.len()] } else { 0.0 };
+        (o_p, c_p, a_p)
+    } else {
+        let p_head = p.split_once(' ').map_or(p.as_str(), |x| x.0).to_string();
+        let mut heads: Vec<String> = Vec::with_capacity(cands.len() + 2);
+        heads.push(p_head.clone());
+        for sc in &cands { heads.push(sc.first_word.clone()); }
+        if let Some((_, ref ah)) = alt_single { heads.push(ah.clone()); }
+        let (ph, ph_unk) = eng.phrase_score_words(prefix_before_prev, &heads);
+        let ph_of = |w: &str| if ph.is_empty() { 0.0 } else { 0.35 * ph.get(w).copied().unwrap_or(ph_unk) };
+        let o_p = ph_of(&p_head);
+        let c_p: Vec<f32> = cands.iter().map(|sc| ph_of(&sc.first_word)).collect();
+        let a_p = alt_single.as_ref().map_or(0.0, |(_, ah)| ph_of(ah));
+        (o_p, c_p, a_p)
+    };
+
+    let orig_score = orig_core + orig_ph;
+    let alt_score = alt_single.as_ref().map(|_| lm[2 + cands.len()] + alt_ph);
 
     let mut best_idx = 0usize;
     let mut best_score = f32::NEG_INFINITY;
     for (i, sc) in cands.iter().enumerate() {
         let len_comp = if sc.is_join { -1.8 } else { 0.0 };
         let fr_bonus = 0.06 * (1.0 + sc.min_freq as f32).ln();
-        let s = lm[2 + i] + ph_of(&sc.first_word) + len_comp + sc.raw_boost + fr_bonus;
+        let s = lm[2 + i] + cand_ph[i] + len_comp + sc.raw_boost + fr_bonus;
         if s > best_score {
             best_score = s;
             best_idx = i;
@@ -231,7 +294,7 @@ pub fn fix_space_pair(
     let margin_alt = alt_score.map_or(99.0, |a| best_score - a);
 
     let accept = if both_broken {
-        margin_orig >= 0.5 && (best.min_freq >= 3 || best.text.chars().count() >= 7)
+        margin_orig >= 0.5 && (best.min_freq >= 15 || (best.is_join && best.min_freq >= 5))
     } else if orig_broken {
         let min_m = if best.from_raw { 1.0 } else { 1.8 };
         margin_orig >= min_m && margin_alt >= 1.2

@@ -92,6 +92,7 @@ class NativeRussianEngine:
         self.last_conf: int = 0
         self._last_word_fix: tuple[str, str] | None = None
         self._prev_word_fix: tuple[str, str] | None = None
+        self._session_ignored: set[str] = set()
         self.engine_dir = engine_dir
         self.pro_path = engine_dir / 'ru_phrase_pro.bin'
         self.pro_available = self.pro_path.exists()
@@ -276,8 +277,16 @@ class NativeRussianEngine:
             i -= 1
         return self.line[i:]
 
+    @_serialized
+    def ignore_session_word(self, word: str) -> None:
+        nw = _norm(word.strip())
+        if nw:
+            self._session_ignored.add(nw)
+
     def _find_fix(self, word: str) -> dict | None:
         nlow = _norm(word)
+        if nlow in self._session_ignored:
+            return None
         if self.memory and self.memory.is_known_personal(nlow):
             return None
         prefix_before = self.line[:-len(word)] if len(self.line) >= len(word) else ''
