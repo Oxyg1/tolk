@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tolk Pro (RuPhrase v4 BPE) | Презентация новой модели</title>
+  <style>
+    :root {
+      --bg: #140f0c;
+      --surface: #1d1612;
+      --surface-2: #261d18;
+      --border: #362a23;
+      --border-strong: #4a3a31;
+      --ink: #f0eae1;
+      --soft: #b8aca0;
+      --muted: #9e9287;
+      --signal: #f4562f;
+      --signal-soft: rgba(244, 86, 47, 0.14);
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.12);
+      --bad: #f87171;
+      --bad-soft: rgba(248, 113, 113, 0.12);
+      --ease: cubic-bezier(0.23, 1, 0.32, 1);
+      --sans: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      --mono: 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace;
+      --z-base: 1;
+      --z-chrome: 20;
+      --z-modal: 40;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      width: 100%; height: 100dvh;
+      background: var(--bg); color: var(--ink);
+      font-family: var(--sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    :focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; border-radius: 6px; }
+
+    .deck {
+      position: relative;
+      width: 100%; height: 100dvh;
+      display: flex; flex-direction: column;
+    }
+
+    /* Top chrome bar */
+    .topbar {
+      position: relative; z-index: var(--z-chrome);
+      height: 54px; padding: 0 36px;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: rgba(20, 15, 12, 0.94);
+      flex-shrink: 0;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-weight: 700; letter-spacing: 0.06em; font-size: 0.92rem; color: var(--ink);
+    }
+    .brand-tag {
+      font-family: var(--mono); font-size: 0.72rem; font-weight: 600;
+      padding: 2px 8px; border-radius: 999px;
+      background: var(--signal-soft); color: var(--signal);
+      border: 1px solid rgba(244, 86, 47, 0.35);
+    }
+    .top-ctrl { display: flex; align-items: center; gap: 10px; }
+    .slide-counter {
+      font-family: var(--mono); font-size: 0.82rem; color: var(--soft);
+      min-width: 56px; text-align: right;
+    }
+    .ctrl-btn {
+      background: var(--surface); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 12px; font-size: 0.8rem; font-family: var(--sans);
+      cursor: pointer; transition: background 160ms var(--ease), border-color 160ms var(--ease), transform 120ms var(--ease);
+    }
+    .ctrl-btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+    .ctrl-btn:active { transform: scale(0.97); }
+
+    /* Stage & slides */
+    .stage {
+      position: relative; flex: 1; min-height: 0;
+      overflow: hidden;
+    }
+    .slide {
+      position: absolute; inset: 0;
+      padding: 40px 56px 34px;
+      display: flex; flex-direction: column; justify-content: center;
+      max-width: 1320px; margin: 0 auto;
+      opacity: 0; pointer-events: none;
+      transform: translateY(10px) scale(0.985);
+      transition: opacity 220ms var(--ease), transform 220ms var(--ease);
+    }
+    .slide.active {
+      opacity: 1; pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }
+    .slide-inner {
+      width: 100%; display: flex; flex-direction: column; gap: 26px;
+    }
+
+    /* Typography */
+    .kicker {
+      font-family: var(--mono); font-size: 0.78rem; color: var(--signal);
+      letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600;
+    }
+    h1 {
+      margin: 0; font-size: clamp(2.4rem, 4.8vw, 4.2rem);
+      line-height: 1.06; letter-spacing: -0.03em; font-weight: 750;
+      text-wrap: balance;
+    }
+    h2 {
+      margin: 0; font-size: clamp(1.75rem, 3vw, 2.55rem);
+      line-height: 1.12; letter-spacing: -0.025em; font-weight: 700;
+      text-wrap: balance;
+    }
+    .lead {
+      margin: 0; font-size: clamp(1.02rem, 1.35vw, 1.2rem);
+      line-height: 1.52; color: var(--soft); max-width: 64ch;
+      text-wrap: pretty;
+    }
+    .mono { font-family: var(--mono); }
+    .accent { color: var(--signal); }
+    .good { color: var(--ok); }
+    .bad { color: var(--bad); }
+    .soft { color: var(--soft); }
+
+    /* Hero split (Slide 1) */
+    .hero-grid {
+      display: grid; grid-template-columns: 1.35fr 1fr; gap: 48px; align-items: center;
+    }
+    .hero-left { display: flex; flex-direction: column; gap: 20px; }
+    .hero-mark { display: inline-flex; align-items: center; gap: 14px; }
+    .hero-stats {
+      display: flex; flex-direction: column;
+      border-top: 1px solid var(--border);
+    }
+    .hstat {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 15px 4px; border-bottom: 1px solid var(--border); gap: 16px;
+    }
+    .hstat-val { font-family: var(--mono); font-size: 1.55rem; font-weight: 700; color: var(--ink); }
+    .hstat-val.sig { color: var(--signal); }
+    .hstat-lbl { font-size: 0.92rem; color: var(--soft); }
+
+    /* Two-column editorial splits */
+    .split-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: start; }
+    .split-wide { display: grid; grid-template-columns: 1.25fr 1fr; gap: 40px; align-items: center; }
+
+    /* Panel / section blocks (flat hairline borders, no nested cards) */
+    .panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 22px 24px;
+    }
+    .panel.pro { border-color: rgba(244, 86, 47, 0.45); background: linear-gradient(180deg, rgba(244, 86, 47, 0.06), rgba(29, 22, 18, 0.98) 44%); }
+    .panel-title {
+      font-size: 1.04rem; font-weight: 700; margin: 0 0 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .pill {
+      font-family: var(--mono); font-size: 0.74rem; padding: 3px 9px;
+      border-radius: 999px; border: 1px solid var(--border-strong); color: var(--soft);
+    }
+    .pill.sig { border-color: rgba(244, 86, 47, 0.45); background: var(--signal-soft); color: var(--signal); }
+    .pill.ok { border-color: rgba(52, 211, 153, 0.4); background: var(--ok-soft); color: var(--ok); }
+    .pill.bad { border-color: rgba(248, 113, 113, 0.4); background: var(--bad-soft); color: var(--bad); }
+
+    /* BPE interactive rows (Slide 2) */
+    .bpe-list { display: flex; flex-direction: column; gap: 10px; }
+    .bpe-row {
+      display: grid; grid-template-columns: 150px 1fr 1.35fr; gap: 14px; align-items: center;
+      padding: 11px 16px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      cursor: pointer; transition: border-color 150ms var(--ease), background 150ms var(--ease);
+    }
+    .bpe-row:hover, .bpe-row.sel { border-color: var(--signal); background: var(--surface-2); }
+    .bpe-word { font-family: var(--mono); font-size: 1rem; font-weight: 700; }
+    .tok-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .tok-chip {
+      font-family: var(--mono); font-size: 0.84rem; padding: 3px 9px; border-radius: 6px;
+      background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--ink);
+    }
+    .tok-chip.eow { border-color: rgba(52, 211, 153, 0.45); background: var(--ok-soft); color: var(--ok); }
+    .tok-chip.unk { border-color: rgba(248, 113, 113, 0.5); background: var(--bad-soft); color: var(--bad); font-weight: 700; }
+    .bpe-explain {
+      padding: 14px 18px; border-radius: 10px; background: var(--surface);
+      border: 1px solid var(--border); font-size: 0.94rem; color: var(--soft); line-height: 1.5;
+    }
+
+    /* Comparison table (Slide 3) */
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+    .cmp-table th, .cmp-table td {
+      padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border);
+    }
+    .cmp-table th { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .cmp-table td.num { font-family: var(--mono); text-align: right; }
+    .cmp-table td.pro-col { font-family: var(--mono); font-weight: 700; color: var(--ink); text-align: right; }
+    .cmp-table td.delta { font-family: var(--mono); font-weight: 700; color: var(--ok); text-align: right; }
+
+    /* Domain stacked bar */
+    .domain-bar { display: flex; height: 18px; border-radius: 999px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+    .domain-seg { height: 100%; }
+    .domain-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 0.82rem; color: var(--soft); }
+    .d-item { display: inline-flex; align-items: center; gap: 6px; }
+    .d-dot { width: 9px; height: 9px; border-radius: 3px; }
+
+    /* Duel showcase rows (Slide 4) */
+    .duel-table { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+    .duel-row {
+      display: grid; grid-template-columns: 1.25fr 1.05fr 1.15fr 0.7fr; gap: 18px; align-items: center;
+      padding: 15px 6px; border-bottom: 1px solid var(--border);
+    }
+    .duel-row.head {
+      padding: 8px 6px; font-family: var(--mono); font-size: 0.74rem;
+      color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .duel-in { font-family: var(--mono); font-size: 1.02rem; }
+    .duel-in u { text-decoration: none; border-bottom: 2px solid var(--signal); padding-bottom: 1px; }
+    .duel-old { font-family: var(--mono); font-size: 0.98rem; color: var(--bad); }
+    .duel-new { font-family: var(--mono); font-size: 1.04rem; font-weight: 700; color: var(--ok); }
+    .duel-why { font-size: 0.82rem; color: var(--soft); text-align: right; }
+
+    /* Dual horizontal bars (Slide 5 & 6) */
+    .bars-list { display: flex; flex-direction: column; gap: 16px; }
+    .bar-group { display: flex; flex-direction: column; gap: 6px; }
+    .bar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 0.94rem; }
+    .bar-track-pair { display: flex; flex-direction: column; gap: 5px; }
+    .bar-line { display: grid; grid-template-columns: 82px 1fr 78px; gap: 10px; align-items: center; }
+    .bar-tag { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+    .bar-bg { height: 11px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .bar-fill.std { background: #6b5e55; }
+    .bar-fill.pro { background: var(--signal); }
+    .bar-fill.ok { background: var(--ok); }
+    .bar-num { font-family: var(--mono); font-size: 0.84rem; text-align: right; color: var(--soft); }
+    .bar-num.hi { color: var(--ink); font-weight: 700; }
+
+    /* Big 3-column metrics (Slide 7) */
+    .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+    .trio-col {
+      padding: 24px 22px; border-radius: 12px; background: var(--surface);
+      border: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px;
+    }
+    .trio-col.hot { border-color: rgba(244, 86, 47, 0.5); }
+    .big-num { font-family: var(--mono); font-size: clamp(2.1rem, 3.6vw, 3.1rem); font-weight: 750; line-height: 1.05; letter-spacing: -0.03em; }
+    .big-sub { font-size: 0.92rem; color: var(--soft); line-height: 1.45; }
+    .was-now { font-family: var(--mono); font-size: 0.84rem; color: var(--muted); }
+
+    /* Bottom navigation bar */
+    .botbar {
+      position: relative; z-index: var(--z-chrome);
+      height: 50px; padding: 0 36px;
+      display: flex; align-items: center; justify-content: space-between;
+      border-top: 1px solid var(--border);
+      background: rgba(20, 15, 12, 0.96);
+      flex-shrink: 0;
+    }
+    .dots { display: flex; gap: 8px; align-items: center; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 999px; border: 0; padding: 0;
+      background: var(--border-strong); cursor: pointer;
+      transition: width 180ms var(--ease), background 180ms var(--ease);
+    }
+    .dot.active { width: 28px; background: var(--signal); }
+    .hint { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
+
+    /* Overview modal */
+    .overview {
+      position: fixed; inset: 0; z-index: var(--z-modal);
+      background: rgba(14, 10, 8, 0.94); padding: 40px 48px;
+      display: none; flex-direction: column; gap: 20px; overflow: auto;
+    }
+    .overview.open { display: flex; }
+    .ov-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .ov-item {
+      text-align: left; padding: 16px 18px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--ink);
+      cursor: pointer; font-family: var(--sans);
+      transition: border-color 140ms var(--ease), background 140ms var(--ease);
+    }
+    .ov-item:hover, .ov-item.cur { border-color: var(--signal); background: var(--surface-2); }
+    .ov-num { font-family: var(--mono); font-size: 0.74rem; color: var(--signal); margin-bottom: 6px; }
+    .ov-title { font-size: 0.98rem; font-weight: 650; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .slide, .ctrl-btn, .dot, .bpe-row { transition: none !important; transform: none !important; }
+    }
+    @media print {
+      html, body, .deck, .stage { height: auto; overflow: visible; }
+      .topbar, .botbar, .overview { display: none !important; }
+      .slide { position: static; opacity: 1; pointer-events: auto; transform: none; page-break-after: always; min-height: 92vh; }
+    }
+  </style>
+</head>
+<body>
+<div class="deck">
+  <header class="topbar">
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="24" height="24" aria-hidden="true">
+        <rect x="20" y="20" width="216" height="60" rx="16" fill="#F0EAE1"/>
+        <rect x="98" y="100" width="60" height="136" rx="16" fill="#F0EAE1"/>
+        <circle cx="206" cy="206" r="28" fill="#F4562F"/>
+      </svg>
+      <span>TOLK</span>
+      <span class="brand-tag">PRO v4 BPE</span>
+    </div>
+    <div class="top-ctrl">
+      <span class="slide-counter" id="counter">01 / 09</span>
+      <button type="button" class="ctrl-btn" id="btn-prev" aria-label="Предыдущий слайд">← Назад</button>
+      <button type="button" class="ctrl-btn" id="btn-next" aria-label="Следующий слайд">Далее →</button>
+      <button type="button" class="ctrl-btn" id="btn-ov" aria-label="Все слайды">Обзор (G)</button>
+      <button type="button" class="ctrl-btn" id="btn-fs" aria-label="На весь экран">Экран (F)</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+
+    <!-- SLIDE 1: HERO -->
+    <section class="slide active" data-title="Tolk Pro: новая отдельная BPE-модель">
+      <div class="slide-inner">
+        <div class="hero-grid">
+          <div class="hero-left">
+            <div class="hero-mark">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="52" height="52" aria-hidden="true">
+                <rect x="20" y="20" width="216" height="60" rx="16" fill="#F0EAE1"/>
+                <rect x="98" y="100" width="60" height="136" rx="16" fill="#F0EAE1"/>
+                <circle cx="206" cy="206" r="28" fill="#F4562F"/>
+              </svg>
+              <span class="pill sig">Отдельный пакет · NRP2 INT8</span>
+            </div>
+            <h1>Tolk Pro:<br><span class="accent">RuPhrase v4 BPE</span></h1>
+            <p class="lead">
+              Новая локальная русская нейросеть для Tolk. Обучена с нуля на 823 МБ многодоменных текстов, понимает 100% падежей без &lt;UNK&gt; и подключается отдельно, не утяжеляя базовую сборку.
+            </p>
+          </div>
+          <div class="hero-stats" aria-label="Ключевые показатели Tolk Pro">
+            <div class="hstat"><span class="hstat-lbl">Неизвестных слов (&lt;UNK&gt;)</span><span class="hstat-val sig">0.00%</span></div>
+            <div class="hstat"><span class="hstat-lbl">Perplexity на диалогах (было 85.4)</span><span class="hstat-val">53.55</span></div>
+            <div class="hstat"><span class="hstat-lbl">Экономия нажатий по Tab (было 8.8%)</span><span class="hstat-val good">12.07%</span></div>
+            <div class="hstat"><span class="hstat-lbl">Точность + правый контекст (2 000)</span><span class="hstat-val">97.83%</span></div>
+            <div class="hstat"><span class="hstat-lbl">Вес отдельного файла / задержка</span><span class="hstat-val">23.2 МБ · 1.3 мс</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: WHY v3 WAS BLIND (BPE vs UNK) -->
+    <section class="slide" data-title="Почему старая модель слепла на падежах">
+      <div class="slide-inner">
+        <div>
+          <h2>Почему старая модель «слепла» на падежах</h2>
+          <p class="lead" style="margin-top:8px">
+            Standard v3 знала только 42 000 целых слов. Любой редкий падеж или разговорная форма превращались в &lt;UNK&gt;, и у нейросети отключался смысл. Tolk Pro собирает любое слово из 24 000 BPE-частей с маркером конца слова <span class="mono">▁</span>.
+          </p>
+        </div>
+        <div class="bpe-list" id="bpe-list">
+          <div class="bpe-row sel" data-note="В Standard v3 слово «менеджеру» отсутствовало в 42K словаре (давало <UNK>), поэтому модель выбирала более частотное «менеджеры». В Tolk Pro оно разбирается на [менедже] + [ру▁] и согласуется с «он сказал».">
+            <span class="bpe-word">менеджеру</span>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">v3:</span><span class="tok-chip unk">&lt;UNK&gt;</span></div>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">Pro:</span><span class="tok-chip">менедже</span><span class="tok-chip eow">ру▁</span></div>
+          </div>
+          <div class="bpe-row" data-note="В Standard v3 «фанатиков» попадало в <UNK>, а в Tolk Pro разбивается на понятный корень [фана] + падежное окончание [тиков▁] с нулевым <UNK>.">
+            <span class="bpe-word">фанатиков</span>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">v3:</span><span class="tok-chip unk">&lt;UNK&gt;</span></div>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">Pro:</span><span class="tok-chip">фана</span><span class="tok-chip eow">тиков▁</span></div>
+          </div>
+          <div class="bpe-row" data-note="Глагол «гордятся» в Standard v3 не поместился в топ-42K слов, из-за чего проигрывал «годятся». В Tolk Pro его части [гор] + [дятся▁] оцениваются по смыслу всей фразы.">
+            <span class="bpe-word">гордятся</span>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">v3:</span><span class="tok-chip unk">&lt;UNK&gt;</span></div>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">Pro:</span><span class="tok-chip">гор</span><span class="tok-chip eow">дятся▁</span></div>
+          </div>
+          <div class="bpe-row" data-note="Сложные возвратные формы на -ться/-тся (вроде «снимешься») раньше слепли в <UNK>. BPE сохраняет и корень, и возвратный суффикс [шься▁].">
+            <span class="bpe-word">снимешься</span>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">v3:</span><span class="tok-chip unk">&lt;UNK&gt;</span></div>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">Pro:</span><span class="tok-chip">сни</span><span class="tok-chip">ме</span><span class="tok-chip eow">шься▁</span></div>
+          </div>
+          <div class="bpe-row" data-note="Даже новые уменьшительные и разговорные слова («постик», сленг, мат, буква ё) в Tolk Pro имеют 0.00000% <UNK> на всех 111.89M токенов корпуса.">
+            <span class="bpe-word">постик</span>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">v3:</span><span class="tok-chip unk">&lt;UNK&gt;</span></div>
+            <div class="tok-group"><span class="soft" style="font-size:0.78rem">Pro:</span><span class="tok-chip">по</span><span class="tok-chip eow">стик▁</span></div>
+          </div>
+        </div>
+        <div class="bpe-explain" id="bpe-explain">
+          Нажми на любую строку выше: в Standard v3 слово «менеджеру» отсутствовало в 42K словаре (давало &lt;UNK&gt;), поэтому модель выбирала более частотное «менеджеры». В Tolk Pro оно разбирается на [менедже] + [ру▁] и согласуется с «он сказал».
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: ARCHITECTURE & 823 MB CORPUS -->
+    <section class="slide" data-title="В 3.1× мощнее мозг и в 5.9× больше данных">
+      <div class="slide-inner">
+        <div>
+          <h2>В 3.1× мощнее «мозг» и в 5.9× больше данных</h2>
+          <p class="lead" style="margin-top:8px">
+            Старая модель тратила 70% весов на таблицу 42 000 слов, а на сами слои оставалось 4.5M параметров. В Tolk Pro 14.2M параметров работают в 8 слоях трансформера, а корпус вырос до 823.2 МБ из пяти доменов.
+          </p>
+        </div>
+        <div class="split-wide">
+          <table class="cmp-table">
+            <thead>
+              <tr><th>Параметр</th><th style="text-align:right">Standard v3</th><th style="text-align:right">Tolk Pro v4</th><th style="text-align:right">Рост</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Слои / размерность</td><td class="num">6L · d=256</td><td class="pro-col">8L · d=384</td><td class="delta">×3.1 тело</td></tr>
+              <tr><td>Всего параметров</td><td class="num">15.28M</td><td class="pro-col">23.38M</td><td class="delta">+53%</td></tr>
+              <tr><td>Окно контекста</td><td class="num">32 слова</td><td class="pro-col">96 BPE-ток.</td><td class="delta">×3.0</td></tr>
+              <tr><td>Доля &lt;UNK&gt;</td><td class="num">~15% слов</td><td class="pro-col">0.00000%</td><td class="delta">Ноль</td></tr>
+              <tr><td>Perplexity (диалоги v3)</td><td class="num">85.43</td><td class="pro-col">53.55</td><td class="delta">−37.3%</td></tr>
+              <tr><td>Вес смысла в ранкере</td><td class="num">0.261</td><td class="pro-col">0.568</td><td class="delta">×2.2</td></tr>
+            </tbody>
+          </table>
+
+          <div class="panel pro">
+            <div class="panel-title">
+              <span>Корпус Tolk Pro: 823.2 МБ</span>
+              <span class="pill ok">0% утечки тестов</span>
+            </div>
+            <p class="soft" style="margin:0 0 14px; font-size:0.88rem; line-height:1.48">
+              3.70 млн строк · 111.89 млн BPE-токенов с родной буквой «ё». Все 51 840 хешей тестовых срезов строго отсечены перед обучением.
+            </p>
+            <div class="domain-bar" aria-label="Состав корпуса 823.2 МБ">
+              <div class="domain-seg" style="width:29.2%; background:#f4562f" title="Pikabu 240 МБ"></div>
+              <div class="domain-seg" style="width:23.1%; background:#fb923c" title="Википедия 190 МБ"></div>
+              <div class="domain-seg" style="width:19.4%; background:#fbbf24" title="Gazeta 160 МБ"></div>
+              <div class="domain-seg" style="width:17.0%; background:#34d399" title="Диалоги v3 139.5 МБ"></div>
+              <div class="domain-seg" style="width:11.3%; background:#60a5fa" title="Dialogues 2 90 МБ"></div>
+            </div>
+            <div class="domain-legend">
+              <span class="d-item"><i class="d-dot" style="background:#f4562f"></i>Pikabu 240 МБ</span>
+              <span class="d-item"><i class="d-dot" style="background:#fb923c"></i>Википедия 190 МБ</span>
+              <span class="d-item"><i class="d-dot" style="background:#fbbf24"></i>Gazeta 160 МБ</span>
+              <span class="d-item"><i class="d-dot" style="background:#34d399"></i>Диалоги v3 140 МБ</span>
+              <span class="d-item"><i class="d-dot" style="background:#60a5fa"></i>Dialogues 2 90 МБ</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: LIVE EXAMPLES -->
+    <section class="slide" data-title="Живые примеры: где старая ошибалась, а Pro попадает">
+      <div class="slide-inner">
+        <div>
+          <h2>Живые примеры: где Pro побеждает по смыслу</h2>
+          <p class="lead" style="margin-top:8px">
+            Оба варианта близки по клавиатуре ЙЦУКЕН. Выбор зависит исключительно от понимания падежа, контекста слева и правого слова.
+          </p>
+        </div>
+        <div class="duel-table">
+          <div class="duel-row head">
+            <span>Ввод пользователя</span>
+            <span>Старая Standard v3</span>
+            <span>Новая Tolk Pro v4</span>
+            <span style="text-align:right">За счёт чего</span>
+          </div>
+          <div class="duel-row">
+            <span class="duel-in">сотрудники <u>ьанков</u></span>
+            <span class="duel-old">пропуск / танков</span>
+            <span class="duel-new">сотрудники банков</span>
+            <span class="duel-why">смысл 8L BPE</span>
+          </div>
+          <div class="duel-row">
+            <span class="duel-in">он сказал <u>менеджерц</u></span>
+            <span class="duel-old">менеджеры (&lt;UNK&gt;)</span>
+            <span class="duel-new">он сказал менеджеру</span>
+            <span class="duel-why">[менедже]+[ру▁]</span>
+          </div>
+          <div class="duel-row">
+            <span class="duel-in"><u>кажддгй</u> женщины</span>
+            <span class="duel-old">каждый женщины</span>
+            <span class="duel-new">каждой женщины</span>
+            <span class="duel-why">правый контекст</span>
+          </div>
+          <div class="duel-row">
+            <span class="duel-in">вопросы по <u>тлефон</u></span>
+            <span class="duel-old">вопросы по телефон</span>
+            <span class="duel-new">вопросы по телефону</span>
+            <span class="duel-why">omit+omit + BPE</span>
+          </div>
+          <div class="duel-row">
+            <span class="duel-in"><u>првиет,</u> он не <u>знае тгде?</u></span>
+            <span class="duel-old">не правилось без пробела</span>
+            <span class="duel-new">привет, он не знает где?</span>
+            <span class="duel-why">пунктуация + пробелы</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: TYPO ACCURACY COMPARISON -->
+    <section class="slide" data-title="Точность исправления опечаток: меньше ошибок везде">
+      <div class="slide-inner">
+        <div>
+          <h2>Меньше ошибок на каждом классе опечаток</h2>
+          <p class="lead" style="margin-top:8px">
+            Замеры на одних и тех же отложенных выборках Windows x64 (Ryzen 5 7500F AVX2). Ноль ложных срабатываний на чистом русском тексте (<span class="mono good">0 / 2 990</span>) и чистых парах пробелов (<span class="mono good">0 / 2 052</span>).
+          </p>
+        </div>
+        <div class="bars-list">
+          <div class="bar-group">
+            <div class="bar-head">
+              <strong>2 000 опечаток + правый контекст (точность выполненных замен)</strong>
+              <span class="pill ok">−17.3% ошибок (52 → 43) · 0 ухудшений</span>
+            </div>
+            <div class="bar-track-pair">
+              <div class="bar-line"><span class="bar-tag">Std v3</span><div class="bar-bg"><div class="bar-fill std" style="width:97.38%"></div></div><span class="bar-num">97.38%</span></div>
+              <div class="bar-line"><span class="bar-tag accent">Pro v4</span><div class="bar-bg"><div class="bar-fill pro" style="width:97.83%"></div></div><span class="bar-num hi">97.83%</span></div>
+            </div>
+          </div>
+
+          <div class="bar-group">
+            <div class="bar-head">
+              <strong>Соседняя клавиша ЙЦУКЕН (600 кейсов, полнота)</strong>
+              <span class="pill ok">+1.50% (+9 слов, точность 97.47%)</span>
+            </div>
+            <div class="bar-track-pair">
+              <div class="bar-line"><span class="bar-tag">Std v3</span><div class="bar-bg"><div class="bar-fill std" style="width:94.83%"></div></div><span class="bar-num">94.83%</span></div>
+              <div class="bar-line"><span class="bar-tag accent">Pro v4</span><div class="bar-bg"><div class="bar-fill pro" style="width:96.33%"></div></div><span class="bar-num hi">96.33%</span></div>
+            </div>
+          </div>
+
+          <div class="bar-group">
+            <div class="bar-head">
+              <strong>Все 3 000 стандартных опечаток (полнота, bench_quality.py)</strong>
+              <span class="pill ok">2 864 → 2 874 (+10 слов)</span>
+            </div>
+            <div class="bar-track-pair">
+              <div class="bar-line"><span class="bar-tag">Std v3</span><div class="bar-bg"><div class="bar-fill std" style="width:95.47%"></div></div><span class="bar-num">95.47%</span></div>
+              <div class="bar-line"><span class="bar-tag accent">Pro v4</span><div class="bar-bg"><div class="bar-fill pro" style="width:95.80%"></div></div><span class="bar-num hi">95.80%</span></div>
+            </div>
+          </div>
+
+          <div class="bar-group">
+            <div class="bar-head">
+              <strong>800 склеенных пробелов (точность) и -тся / -ться (250 кейсов)</strong>
+              <span class="pill ok">склейки: −14% ошибок · -тся: 197/250 (0 ложных)</span>
+            </div>
+            <div class="bar-track-pair">
+              <div class="bar-line"><span class="bar-tag">Std v3</span><div class="bar-bg"><div class="bar-fill std" style="width:97.31%"></div></div><span class="bar-num">97.31%</span></div>
+              <div class="bar-line"><span class="bar-tag accent">Pro v4</span><div class="bar-bg"><div class="bar-fill ok" style="width:97.69%"></div></div><span class="bar-num hi">97.69%</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: HARD DOUBLE ERRORS -->
+    <section class="slide" data-title="Сложные двойные опечатки: от 0.63% до 84.5%">
+      <div class="slide-inner">
+        <div>
+          <h2>Сложные двойные опечатки: от 0.63% до 84.5%</h2>
+          <p class="lead" style="margin-top:8px">
+            Контрольный стресс-тест <span class="mono">bench_double.py --confirm</span>: 1 600 уникальных длинных слов (от 8 букв) с двумя разнесёнными ошибками. Самая тяжёлая группа «два пропуска» выросла с 64% до 78%.
+          </p>
+        </div>
+        <div class="split-2">
+          <div class="panel">
+            <div class="panel-title"><span>Эволюция Tolk на 1 600 двойных</span><span class="pill sig">×134 к v1.2</span></div>
+            <svg viewBox="0 0 460 225" width="100%" aria-label="Рост полноты на 1600 сложных двойных ошибках">
+              <line x1="36" y1="185" x2="442" y2="185" stroke="#362a23" stroke-width="1"/>
+              <line x1="36" y1="105" x2="442" y2="105" stroke="#2c221c" stroke-width="1" stroke-dasharray="4 4"/>
+              <line x1="36" y1="25" x2="442" y2="25" stroke="#2c221c" stroke-width="1" stroke-dasharray="4 4"/>
+              <text x="6" y="189" fill="#82766c" font-size="11" font-family="Consolas,monospace">0%</text>
+              <text x="2" y="109" fill="#82766c" font-size="11" font-family="Consolas,monospace">50%</text>
+              <text x="0" y="29" fill="#82766c" font-size="11" font-family="Consolas,monospace">100%</text>
+              <!-- Bars: height = pct * 1.6 -->
+              <rect x="64" y="183" width="66" height="2" rx="3" fill="#6b5e55"/>
+              <text x="97" y="175" text-anchor="middle" fill="#b3a79c" font-size="12" font-family="Consolas,monospace">0.63%</text>
+              <text x="97" y="205" text-anchor="middle" fill="#82766c" font-size="11">v1.2</text>
+
+              <rect x="164" y="56.6" width="66" height="128.4" rx="5" fill="#7c6e64"/>
+              <text x="197" y="48" text-anchor="middle" fill="#b3a79c" font-size="12" font-family="Consolas,monospace">80.25%</text>
+              <text x="197" y="205" text-anchor="middle" fill="#82766c" font-size="11">v1.5</text>
+
+              <rect x="264" y="51.1" width="66" height="133.9" rx="5" fill="#a89485"/>
+              <text x="297" y="42" text-anchor="middle" fill="#f0eae1" font-size="12" font-family="Consolas,monospace">83.69%</text>
+              <text x="297" y="205" text-anchor="middle" fill="#b3a79c" font-size="11">v1.6 Std</text>
+
+              <rect x="364" y="49.8" width="66" height="135.2" rx="5" fill="#f4562f"/>
+              <text x="397" y="40" text-anchor="middle" fill="#f4562f" font-size="13" font-weight="700" font-family="Consolas,monospace">84.50%</text>
+              <text x="397" y="205" text-anchor="middle" fill="#f0eae1" font-size="11" font-weight="700">Tolk Pro</text>
+            </svg>
+          </div>
+
+          <div class="bars-list" style="gap:14px">
+            <div class="bar-group">
+              <div class="bar-head"><span>Два пропуска (<span class="mono">omit+omit</span>)</span><span class="mono good">64.0% → 78.0% (+14%)</span></div>
+              <div class="bar-line"><span class="bar-tag">Pro v4</span><div class="bar-bg"><div class="bar-fill pro" style="width:78%"></div></div><span class="bar-num hi">312/400</span></div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-head"><span>Замена + пропуск (<span class="mono">sub+omit</span>)</span><span class="mono good">80.0% → 82.25%</span></div>
+              <div class="bar-line"><span class="bar-tag">Pro v4</span><div class="bar-bg"><div class="bar-fill pro" style="width:82.25%"></div></div><span class="bar-num hi">329/400</span></div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-head"><span>Две соседние (<span class="mono">sub+sub</span>)</span><span class="mono good">точность 97.54% (9 ош.)</span></div>
+              <div class="bar-line"><span class="bar-tag">Pro v4</span><div class="bar-bg"><div class="bar-fill ok" style="width:89.25%"></div></div><span class="bar-num hi">357/400</span></div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-head"><span>Перестановка + замена (<span class="mono">swap+sub</span>)</span><span class="mono good">точность 97.79% (8 ош.)</span></div>
+              <div class="bar-line"><span class="bar-tag">Pro v4</span><div class="bar-bg"><div class="bar-fill ok" style="width:88.5%"></div></div><span class="bar-num hi">354/400</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: TAB AUTOCOMPLETE BREAKTHROUGH -->
+    <section class="slide" data-title="Автодополнение по Tab: в 2 раза точнее">
+      <div class="slide-inner">
+        <div>
+          <h2>Подсказки по Tab: +37% к экономии нажатий и в 2 раза меньше шума</h2>
+          <p class="lead" style="margin-top:8px">
+            Благодаря окну в 96 BPE-токенов и в 3.1× более глубоким слоям, Tolk Pro гораздо точнее предугадывает следующие слова и фразы, почти не теряя в скорости на CPU.
+          </p>
+        </div>
+        <div class="trio">
+          <div class="trio-col hot">
+            <span class="pill sig" style="align-self:flex-start">Экономия клавиш (KSR)</span>
+            <div class="big-num accent">12.07%</div>
+            <div class="was-now">Было в Standard v3: 8.83%</div>
+            <p class="big-sub">
+              На 36.7% больше сэкономленных нажатий на отложенной сотне предложений (и 8.83% → 10.32% на полном прогоне mega_bench_v5).
+            </p>
+          </div>
+          <div class="trio-col">
+            <span class="pill ok" style="align-self:flex-start">Точность подсказок</span>
+            <div class="big-num good">57.0%</div>
+            <div class="was-now">Было в Standard v3: 26.5%</div>
+            <p class="big-sub">
+              259 принятых подсказок из 454 показанных. Подсказки появляются реже, но попадают в цель в 2.1 раза чаще.
+            </p>
+          </div>
+          <div class="trio-col">
+            <span class="pill" style="align-self:flex-start">Задержка CPU (AVX2)</span>
+            <div class="big-num">1.34 мс</div>
+            <div class="was-now">p95: 2.99 мс · загрузка: 27 мс</div>
+            <p class="big-sub">
+              Почти та же задержка, что у Standard v3 (1.18 мс), за счёт инкрементального BPE KV-кэша и общего префикса корней в Rust.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: REAL RTX 4060 TRAINING CURVE -->
+    <section class="slide" data-title="Обучение на RTX 4060: 28 из 28 рекордов">
+      <div class="slide-inner">
+        <div>
+          <h2>44 минуты на RTX 4060: 28 из 28 чекпоинтов без переобучения</h2>
+          <p class="lead" style="margin-top:8px">
+            Обучение в <span class="mono">bf16 + TF32</span> шло на скорости 65–71k токенов/с (температура 65°C, 3.5 ГБ VRAM в запасе). Финальный уровень старой v3 (<span class="mono">85.43 PPL</span>) новая модель пробила уже на 18% обучения.
+          </p>
+        </div>
+        <div class="panel">
+          <div class="panel-title">
+            <span>Кривая валидационной Perplexity (шаги 500 → 7 000, ниже лучше)</span>
+            <div style="display:flex; gap:14px; font-size:0.8rem; font-family:var(--mono)">
+              <span class="accent">● val_v3 диалоги (53.55)</span>
+              <span class="good">● val_pro 5 доменов (72.28)</span>
+              <span class="soft">- - Standard v3 (85.43)</span>
+            </div>
+          </div>
+          <svg viewBox="0 0 860 250" width="100%" aria-label="График снижения Perplexity Tolk Pro по шагам 500-7000">
+            <!-- Grid lines: Y maps PPL 40..220 to y=215..20 -->
+            <line x1="56" y1="215" x2="835" y2="215" stroke="#362a23" stroke-width="1"/>
+            <line x1="56" y1="150" x2="835" y2="150" stroke="#2a201a" stroke-width="1"/>
+            <line x1="56" y1="85" x2="835" y2="85" stroke="#2a201a" stroke-width="1"/>
+            <line x1="56" y1="20" x2="835" y2="20" stroke="#2a201a" stroke-width="1"/>
+            <text x="12" y="219" fill="#82766c" font-size="11" font-family="Consolas,monospace">40</text>
+            <text x="8" y="154" fill="#82766c" font-size="11" font-family="Consolas,monospace">100</text>
+            <text x="8" y="89" fill="#82766c" font-size="11" font-family="Consolas,monospace">160</text>
+            <text x="8" y="24" fill="#82766c" font-size="11" font-family="Consolas,monospace">220</text>
+
+            <!-- Dashed baseline for Standard v3 = 85.43 -> y = 215 - (85.43-40)*(195/180) = 165.8 -->
+            <line x1="56" y1="165.8" x2="835" y2="165.8" stroke="#b8aca0" stroke-width="1.3" stroke-dasharray="6 5"/>
+            <rect x="642" y="143" width="190" height="19" rx="4" fill="#1d1612"/>
+            <text x="648" y="156" fill="#d4c9be" font-size="11" font-family="Consolas,monospace">Standard v3 финал: 85.43</text>
+
+            <!-- val_pro curve (500..7000: 208.2 .. 72.3) -->
+            <polyline fill="none" stroke="#34d399" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"
+              points="56,32.8 86,87.6 116,109.9 146,122.6 176,133.4 236,145.2 296,152.8 356,158.8 416,163.8 476,168.2 536,171.9 596,174.6 656,176.8 716,178.1 776,179.4 835,180.0"/>
+
+            <!-- val_v3 curve (500..7000: 134.4 .. 53.6) -->
+            <polyline fill="none" stroke="#f4562f" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"
+              points="56,112.7 86,145.3 116,157.5 146,165.6 176,171.9 236,178.9 296,182.8 356,187.2 416,189.9 476,192.8 536,195.3 596,197.0 656,198.1 716,199.2 776,200.0 835,200.3"/>
+
+            <!-- Crossing callout cleanly positioned BELOW the red curve in open space -->
+            <line x1="146" y1="171" x2="146" y2="192" stroke="#f4562f" stroke-width="1.2" stroke-dasharray="2 2"/>
+            <circle cx="146" cy="165.6" r="4.5" fill="#f0eae1" stroke="#f4562f" stroke-width="2"/>
+            <rect x="74" y="191" width="194" height="20" rx="5" fill="#140f0c" stroke="rgba(244,86,47,0.5)" stroke-width="1"/>
+            <text x="82" y="205" fill="#f0eae1" font-size="11" font-family="Consolas,monospace">Шаг 1250: Pro догоняет v3</text>
+
+            <!-- End markers with crisp non-overlapping labels -->
+            <circle cx="835" cy="180.0" r="4.5" fill="#34d399"/>
+            <text x="824" y="175" text-anchor="end" fill="#34d399" font-size="11" font-weight="700" font-family="Consolas,monospace">72.28</text>
+            <circle cx="835" cy="200.3" r="5" fill="#f4562f"/>
+            <text x="824" y="213" text-anchor="end" fill="#f4562f" font-size="11" font-weight="700" font-family="Consolas,monospace">53.55</text>
+
+            <!-- X labels -->
+            <text x="56" y="236" text-anchor="middle" fill="#82766c" font-size="11" font-family="Consolas,monospace">500</text>
+            <text x="236" y="236" text-anchor="middle" fill="#82766c" font-size="11" font-family="Consolas,monospace">2 000</text>
+            <text x="476" y="236" text-anchor="middle" fill="#82766c" font-size="11" font-family="Consolas,monospace">4 000</text>
+            <text x="716" y="236" text-anchor="middle" fill="#82766c" font-size="11" font-family="Consolas,monospace">6 000</text>
+            <text x="835" y="236" text-anchor="end" fill="#f0eae1" font-size="11" font-family="Consolas,monospace">7 000 шагов</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: MODULARITY & SEPARATE PRO PACK -->
+    <section class="slide" data-title="Две модели, один переключатель">
+      <div class="slide-inner">
+        <div>
+          <h2>Две независимые модели. Один переключатель.</h2>
+          <p class="lead" style="margin-top:8px">
+            Tolk Pro полностью отделена от лёгкого базового пакета и браузерной WASM-версии. Пользователь сам решает, нужна ли ему максимальная компактность или максимальное качество смысла.
+          </p>
+        </div>
+        <div class="split-2">
+          <div class="panel">
+            <div class="panel-title">
+              <span>Tolk Standard (v3)</span>
+              <span class="pill">45.1 МБ ZIP + WASM</span>
+            </div>
+            <ul style="margin:0; padding-left:18px; color:var(--soft); line-height:1.75; font-size:0.95rem">
+              <li><strong style="color:var(--ink)">RuPhrase v3:</strong> 15.8 МБ, 6 слоёв, 42K слов</li>
+              <li><strong style="color:var(--ink)">Для браузера и слабых ПК:</strong> мгновенная загрузка на Hugging Face Space</li>
+              <li><strong style="color:var(--ink)">Скорость:</strong> 1.18 мс подсказки, ~185 МБ RAM</li>
+              <li><strong style="color:var(--ink)">Качество:</strong> 96.55% правый контекст, 83.69% двойные</li>
+            </ul>
+          </div>
+
+          <div class="panel pro">
+            <div class="panel-title">
+              <span>Tolk Pro (BPE v4)</span>
+              <span class="pill sig">+20.98 МБ пакет</span>
+            </div>
+            <ul style="margin:0; padding-left:18px; color:var(--soft); line-height:1.75; font-size:0.95rem">
+              <li><strong style="color:var(--ink)">RuPhrase v4 BPE:</strong> отдельный файл <span class="mono">ru_phrase_pro.bin</span> (23.23 МБ), 8 слоёв, 0% &lt;UNK&gt;</li>
+              <li><strong style="color:var(--ink)">Подключение:</strong> положить в <span class="mono">engine/</span> и переключить в Настройки → ИИ и языки без перезапуска</li>
+              <li><strong style="color:var(--ink)">Скорость:</strong> загрузка 27 мс, подсказки 1.34 мс, ~232 МБ RAM</li>
+              <li><strong style="color:var(--ink)">Качество:</strong> 96.90% / 97.83% правый контекст, 84.50% двойные, 12.07% KSR по Tab</li>
+            </ul>
+          </div>
+        </div>
+        <div class="bpe-explain" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px">
+          <span>Архивы готовы: <strong style="color:var(--ink)" class="mono">Tolk-Windows-x64.zip</strong> + <strong style="color:var(--signal)" class="mono">Tolk-Pro-Model-v4.zip</strong></span>
+          <span class="pill ok">На этом ПК Tolk Pro уже активна в трее</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="botbar">
+    <div class="dots" id="dots" role="tablist" aria-label="Навигация по слайдам"></div>
+    <div class="hint">← → или Space: листать · G: обзор · F: весь экран · Ctrl+P: сохранить в PDF</div>
+  </footer>
+</div>
+
+<div class="overview" id="overview" role="dialog" aria-modal="true" aria-label="Обзор слайдов">
+  <div style="display:flex; justify-content:space-between; align-items:center">
+    <h2 style="font-size:1.5rem">Все слайды презентации Tolk Pro</h2>
+    <button type="button" class="ctrl-btn" id="btn-ov-close">Закрыть (Esc)</button>
+  </div>
+  <div class="ov-grid" id="ov-grid"></div>
+</div>
+
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('.slide')];
+  const counter = document.getElementById('counter');
+  const dotsBox = document.getElementById('dots');
+  const overview = document.getElementById('overview');
+  const ovGrid = document.getElementById('ov-grid');
+  let cur = 0;
+
+  slides.forEach((s, i) => {
+    const d = document.createElement('button');
+    d.type = 'button'; d.className = 'dot';
+    d.setAttribute('aria-label', `Слайд ${i + 1}: ${s.dataset.title || ''}`);
+    d.addEventListener('click', () => go(i));
+    dotsBox.appendChild(d);
+
+    const card = document.createElement('button');
+    card.type = 'button'; card.className = 'ov-item';
+    card.innerHTML = `<div class="ov-num">0${i + 1} / 0${slides.length}</div><div class="ov-title">${s.dataset.title || ''}</div>`;
+    card.addEventListener('click', () => { go(i); toggleOverview(false); });
+    ovGrid.appendChild(card);
+  });
+
+  const dots = [...dotsBox.children];
+  const ovItems = [...ovGrid.children];
+
+  function go(idx) {
+    cur = Math.max(0, Math.min(slides.length - 1, idx));
+    slides.forEach((s, i) => s.classList.toggle('active', i === cur));
+    dots.forEach((d, i) => d.classList.toggle('active', i === cur));
+    ovItems.forEach((c, i) => c.classList.toggle('cur', i === cur));
+    counter.textContent = `${String(cur + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+  }
+
+  function toggleOverview(force) {
+    const open = typeof force === 'boolean' ? force : !overview.classList.contains('open');
+    overview.classList.toggle('open', open);
+  }
+
+  document.getElementById('btn-prev').addEventListener('click', () => go(cur - 1));
+  document.getElementById('btn-next').addEventListener('click', () => go(cur + 1));
+  document.getElementById('btn-ov').addEventListener('click', () => toggleOverview());
+  document.getElementById('btn-ov-close').addEventListener('click', () => toggleOverview(false));
+  document.getElementById('btn-fs').addEventListener('click', () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+
+  document.querySelectorAll('.bpe-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      document.querySelectorAll('.bpe-row').forEach((r) => r.classList.remove('sel'));
+      row.classList.add('sel');
+      document.getElementById('bpe-explain').textContent = row.dataset.note || '';
+    });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { toggleOverview(false); return; }
+    if (e.key === 'g' || e.key === 'G' || e.key === 'п' || e.key === 'П') { toggleOverview(); return; }
+    if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+      return;
+    }
+    if (overview.classList.contains('open')) return;
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(cur + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
+    else if (e.key === 'Home') { e.preventDefault(); go(0); }
+    else if (e.key === 'End') { e.preventDefault(); go(slides.length - 1); }
+  });
+
+  go(0);
+})();
+</script>
+</body>
+</html>
