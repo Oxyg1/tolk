@@ -44,6 +44,7 @@ class FloatingHUD:
         self._q: queue.Queue = queue.Queue()
         self._root = None
         self._cv = None
+        self._hwnd = 0
         self._visible = False
         self._hide_after_id = None
         self._enabled = True
@@ -102,12 +103,13 @@ class FloatingHUD:
         cv.pack()
         self._cv = cv
 
-        root.update_idletasks()
+        root.geometry('1x1+-2000+-2000')
+        root.update()
         hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
         style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
         self._hwnd = hwnd
-        root.withdraw()
+        user32.ShowWindow(hwnd, 0)  # SW_HIDE: keep Tk mapped so SW_SHOWNOACTIVATE paints without stealing focus
 
         def poll():
             if self._flag_path and self._flag_path.exists():
@@ -212,9 +214,7 @@ class FloatingHUD:
             self._root.after_cancel(self._hide_after_id)
             self._hide_after_id = None
         w, h = self._draw_pill(kind, title, subtitle)
-        self._root.deiconify()
-        self._root.update_idletasks()
-        hwnd = user32.GetParent(self._root.winfo_id()) or self._root.winfo_id()
+        hwnd = self._hwnd or (user32.GetParent(self._root.winfo_id()) or self._root.winfo_id())
         self._hwnd = hwnd
         style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
@@ -230,7 +230,7 @@ class FloatingHUD:
         elif pos_mode == 'top_center' or (pos_mode == 'caret' and kind != 'status'):
             fg = user32.GetForegroundWindow()
             r = RECT()
-            if fg and user32.GetWindowRect(fg, ctypes.byref(r)) and (r.right - r.left) > 200:
+            if fg and fg != hwnd and user32.GetWindowRect(fg, ctypes.byref(r)) and (r.right - r.left) > 200:
                 x = max(12, min((r.left + r.right - w) // 2, sw - w - 16))
                 y = max(12, min(r.top + 64, sh - h - 72))
             else:
@@ -240,8 +240,10 @@ class FloatingHUD:
             x = sw - w - 24
             y = sh - h - 72
         self._root.geometry(f'{w}x{h}+{x}+{y}')
+        self._root.update_idletasks()
+        user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE: never steals foreground focus!
         user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
-        self._root.update()
+        self._root.update_idletasks()
         self._visible = True
         if ttl_ms > 0:
             self._hide_after_id = self._root.after(ttl_ms, self._do_hide)
@@ -250,5 +252,8 @@ class FloatingHUD:
         if self._hide_after_id:
             self._root.after_cancel(self._hide_after_id)
             self._hide_after_id = None
-        self._root.withdraw()
+        if self._hwnd:
+            user32.ShowWindow(self._hwnd, 0)  # SW_HIDE
+        else:
+            self._root.withdraw()
         self._visible = False

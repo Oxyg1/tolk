@@ -414,7 +414,10 @@ impl RuEngine {
 
     #[allow(dead_code)]
     pub fn load_pro_bytes(&mut self, raw: &[u8]) -> bool {
-        if let Some(bp) = crate::bpe::BpePhrase::load_bytes(raw) {
+        if let Some(mut bp) = crate::bpe::BpePhrase::load_bytes(raw) {
+            if !self.valid_hashes.is_empty() || !self.dict_words.is_empty() {
+                bp.filter_valid_words(|w| self.is_valid(w), |w| self.raw_freq(w));
+            }
             self.phrase_pro = Some(bp);
             return true;
         }

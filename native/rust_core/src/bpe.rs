@@ -81,6 +81,38 @@ impl BpePhrase {
         })
     }
 
+    /// Prune BPE suffix fragments (e.g. "рий▁", "ться▁", "ный▁") from standalone
+    /// next-word and prefix-completion tables using the full Russian lexicon.
+    pub fn filter_valid_words(
+        &mut self,
+        is_valid: impl Fn(&str) -> bool,
+        raw_freq: impl Fn(&str) -> u32,
+    ) {
+        let mut keep = vec![false; self.vocab.len()];
+        for (tid, tok) in self.vocab.iter().enumerate() {
+            if !self.eow_word_mask[tid] {
+                continue;
+            }
+            let bare = tok.trim_end_matches(EOW);
+            let clen = bare.chars().count();
+            let nw = norm_ru(bare);
+            let min_fr = match clen {
+                0..=1 => u32::MAX,
+                2 => 2500,
+                3 => 250,
+                4 => 100,
+                _ => 25,
+            };
+            let ok = is_valid(&nw) && raw_freq(&nw) >= min_fr;
+            self.eow_word_mask[tid] = ok;
+            keep[tid] = ok;
+        }
+        self.prefix_words.retain(|_, list| {
+            list.retain(|&tid| keep.get(tid as usize).copied().unwrap_or(false));
+            !list.is_empty()
+        });
+    }
+
     pub fn encode_word(&mut self, w: &str) -> Vec<usize> {
         if let Some(hit) = self.word_cache.get(w) {
             return hit.clone();

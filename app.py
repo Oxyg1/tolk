@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from rgb_engine import OpenRGBController
 from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, is_ru_char
 from settings_ui import SettingsWindow
 from win_input import (
+    EDIT_NAV_VKS,
     KeyboardHook,
     MOD_VKS,
     NAV_VKS,
@@ -178,6 +180,7 @@ class MakesSenseApp:
         self._lang = 'en'
         self._raw_token = ''
         self._last_fix = None
+        self._dirty_word = False
         self._ctx_gen = 0
         self._pending_timers: list[threading.Timer] = []
         self._revert_counts: dict[str, int] = {}
@@ -269,7 +272,7 @@ class MakesSenseApp:
         self._pending_timers.append(t)
         t.start()
 
-    def _reset_context(self) -> None:
+    def _reset_context(self, dirty_word: bool = False) -> None:
         self._ctx_gen += 1
         for t in self._pending_timers:
             t.cancel()
@@ -279,6 +282,7 @@ class MakesSenseApp:
         self._pause_checked = True
         self._raw_token = ''
         self._last_fix = None
+        self._dirty_word = dirty_word
         self.en.reset()
         self.ru.reset()
         self.hud.hide()
@@ -313,21 +317,35 @@ class MakesSenseApp:
             return False
 
         hwnd = get_foreground_hwnd()
-        title = get_window_title(hwnd)
-        now_ts = time.monotonic()
-        if hwnd != self._last_hwnd or title != self._last_title:
-            self._last_hwnd = hwnd
-            self._last_title = title
-            self._reset_context()
-        elif self._last_type_ts and (now_ts - self._last_type_ts) > 15.0:
-            self._reset_context()
+        hud_hwnd = getattr(self.hud, '_hwnd', 0)
+        if hwnd and hwnd != hud_hwnd:
+            raw_title = get_window_title(hwnd)
+            title = re.sub(r'^\(\d+\+?\)\s*|^[•●*]\s*|\s*\*$', '', raw_title).strip()
+            now_ts = time.monotonic()
+            if hwnd != self._last_hwnd:
+                self._last_hwnd = hwnd
+                self._last_title = title
+                self._reset_context()
+            elif title != self._last_title:
+                self._last_title = title
+                # Never slice a word in half when an app updates its title bar mid-typing!
+                if not self._raw_token:
+                    self._reset_context()
+                elif self._last_type_ts and (now_ts - self._last_type_ts) > 5.0:
+                    self._reset_context(dirty_word=True)
+            elif self._last_type_ts:
+                idle_s = now_ts - self._last_type_ts
+                if not self._raw_token and idle_s > 15.0:
+                    self._reset_context()
+                elif self._raw_token and idle_s > 60.0:
+                    self._reset_context(dirty_word=True)
 
         if self.cfg.get('app_guard', True):
             if self.app_guard.is_ignored_app(hwnd, self._ignored_set) or self.app_guard.is_password_field(hwnd):
                 return False
 
         if ctrl or alt or win or vk in NAV_VKS:
-            self._reset_context()
+            self._reset_context(dirty_word=(vk in EDIT_NAV_VKS))
             return False
 
         if vk == VK_TAB:
@@ -343,6 +361,7 @@ class MakesSenseApp:
                 self.stats['completed'] += 1
                 self._record(f'TAB ({self._lang}): +{suffix!r}')
                 self._last_fix = None
+                self._raw_token = (self._raw_token + suffix).split()[-1][-32:] if (self._raw_token + suffix).strip() else ''
                 self._schedule(0.008, send_text, suffix)
                 self.hud.hide()
                 return True
@@ -384,6 +403,10 @@ class MakesSenseApp:
                 self._schedule(0.008, self._revert_fix, old_w, new_w, is_layout, learned, delim)
                 return True
             self._last_fix = None
+            cur_buf = self.ru.line if self._lang == 'ru' else self.en.line
+            if not cur_buf:
+                # Backspacing into unknown text to the left of our buffer: don't autofix partial tail!
+                self._dirty_word = True
             self._raw_token = self._raw_token[:-1]
             if self._lang == 'ru':
                 self.ru.on_backspace()
@@ -398,17 +421,29 @@ class MakesSenseApp:
 
         ch = vk_to_char(vk, scan)
         if not ch:
-            self._reset_context()
             return False
 
         is_ru = is_ru_char(ch)
         is_ascii = 32 <= ord(ch) <= 126
         if not is_ru and not is_ascii:
-            self._reset_context()
             return False
 
         # Any new character typed immediately cancels the pending Backspace-undo of the previous fix!
         self._last_fix = None
+
+        is_delim = ch in (' ', ',', '.', '!', '?', ';', ':')
+        if self._dirty_word:
+            # We are finishing a word whose prefix is unknown (after Left/Right/Delete or Backspace
+            # into earlier text): ignore until the next delimiter so we never autofix a partial tail!
+            self._last_type_ts = time.monotonic()
+            self._pause_checked = True
+            self.hud.hide()
+            if is_delim:
+                self._dirty_word = False
+                self._raw_token = ''
+                self.ru.reset()
+                self.en.reset()
+            return False
 
         # Check EN -> RU and priority TECH RU -> EN (e.g. 'пшерги' -> 'github') BEFORE typo fixes!
         tok_space = ''
@@ -470,7 +505,7 @@ class MakesSenseApp:
             self.hud.hide()
 
         fix = res.get('fix')
-        if self.cfg['autofix'] and fix and ch in (' ', ',', '.', '!', '?', ';', ':'):
+        if self.cfg['autofix'] and fix and is_delim:
             old_w, new_w = fix['oldWord'], fix['newWord']
             self._raw_token = ''
             self._schedule(0.004, self._apply_fix, old_w, new_w, fix.get('conf', 99), ch)

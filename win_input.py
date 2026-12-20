@@ -38,7 +38,12 @@ VK_LWIN = 0x5B
 VK_RWIN = 0x5C
 
 NAV_VKS = {VK_ESCAPE, VK_PRIOR, VK_NEXT, VK_END, VK_HOME, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_DELETE}
-MOD_VKS = {VK_SHIFT, VK_CONTROL, VK_MENU, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, VK_LWIN, VK_RWIN}
+EDIT_NAV_VKS = {VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_DELETE}
+MOD_VKS = {
+    VK_SHIFT, VK_CONTROL, VK_MENU, 0x14, 0x90, 0x91,
+    0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, VK_LWIN, VK_RWIN,
+    *range(0xA6, 0xB8),
+}
 
 ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
 
