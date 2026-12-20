@@ -266,6 +266,8 @@ pub struct RuEngine {
     pub phrase_w2i: HashMap<u64, usize>,
     pub phrase_prefix: HashMap<u64, Vec<u16>>,
     pub phrase_word_mask: Vec<bool>,
+    pub phrase_pro: Option<crate::bpe::BpePhrase>,
+    pub use_pro: bool,
     pub guard: Option<RuGuard>,
     pub en: EnEngine,
     pub cur_ambig: Option<crate::right_ctx::PendingAmbig>,
@@ -283,6 +285,7 @@ impl RuEngine {
             core: None, core_c2i: HashMap::new(), core_i2c: vec!['\0'], core_end_ids: vec![0usize],
             phrase: None, phrase_vocab: Vec::new(), phrase_w2i: HashMap::new(),
             phrase_prefix: HashMap::new(), phrase_word_mask: Vec::new(),
+            phrase_pro: None, use_pro: false,
             guard: None, en: EnEngine::empty(),
             cur_ambig: None, prev_ambig: None,
         }
@@ -407,6 +410,23 @@ impl RuEngine {
             }
             self.phrase = Some(p);
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn load_pro_bytes(&mut self, raw: &[u8]) -> bool {
+        if let Some(bp) = crate::bpe::BpePhrase::load_bytes(raw) {
+            self.phrase_pro = Some(bp);
+            return true;
+        }
+        false
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_pro_file(&mut self, path: &Path) -> bool {
+        if let Ok(raw) = fs::read(path) {
+            return self.load_pro_bytes(&raw);
+        }
+        false
     }
 
     pub fn load_eyo_bytes(&mut self, raw: &[u8]) {
@@ -566,6 +586,11 @@ impl RuEngine {
 
 
     pub(crate) fn phrase_score_single_next(&mut self, prefix_before: &str, word: &str) -> Option<f32> {
+        if self.use_pro {
+            if let Some(ref mut bp) = self.phrase_pro {
+                return bp.score_single_next(prefix_before, word);
+            }
+        }
         let nw = norm_ru(word);
         let &tid = self.phrase_w2i.get(&fnv64(&nw))?;
         if tid < 4 || !self.phrase_forward(prefix_before, false) {
@@ -580,6 +605,15 @@ impl RuEngine {
 
     pub(crate) fn phrase_score_words(&mut self, prefix_before: &str, words: &[String]) -> (HashMap<String, f32>, f32) {
         let mut map = HashMap::new();
+        if self.use_pro {
+            if let Some(ref mut bp) = self.phrase_pro {
+                let scs = bp.score_candidates(prefix_before, words);
+                for (w, s) in words.iter().zip(scs.into_iter()) {
+                    map.insert(w.clone(), s);
+                }
+                return (map, -20.0);
+            }
+        }
         // Selective-row projection: only compute dot products for candidate words + <UNK> (700x faster!)
         if !self.phrase_forward(prefix_before, false) { return (map, -12.0); }
         let p = self.phrase.as_mut().unwrap();
@@ -618,6 +652,13 @@ impl RuEngine {
     }
 
     pub fn phrase_predict_next(&mut self, line: &str) -> (String, f32) {
+        if self.use_pro {
+            let eyo = self.eyo_enabled;
+            let mw = self.multi_word_enabled;
+            if let Some(ref mut bp) = self.phrase_pro {
+                return bp.predict_next(line, eyo, mw);
+            }
+        }
         let n_pos = self.phrase_forward_len(line, true);
         if n_pos <= 1 { return (String::new(), 0.0); }
         let (id1, p1, p1_2) = self.top2_phrase_word();
@@ -659,6 +700,12 @@ impl RuEngine {
     }
 
     pub fn phrase_complete_prefix(&mut self, prefix_before: &str, wlow: &str) -> (String, f32) {
+        if self.use_pro {
+            let eyo = self.eyo_enabled;
+            if let Some(ref mut bp) = self.phrase_pro {
+                return bp.complete_prefix(prefix_before, wlow, eyo);
+            }
+        }
         let Some(cand_ids) = self.phrase_prefix.get(&fnv64(wlow)).cloned() else { return (String::new(), 0.0); };
         // Selective-row projection: compute dot products ONLY for words matching wlow!
         if !self.phrase_forward(prefix_before, false) { return (String::new(), 0.0); }
@@ -1274,7 +1321,20 @@ impl RuEngine {
             return Some((yo.clone(), 99));
         }
         if let Some(yo) = self.eyo_ctx.get(&h).cloned() {
-            if self.phrase.is_none() || prefix_before.trim().is_empty() { return None; }
+            if prefix_before.trim().is_empty() { return None; }
+            if self.use_pro {
+                if let Some(ref mut bp) = self.phrase_pro {
+                    let pair = vec![raw_low.to_string(), yo.clone()];
+                    let sc = bp.score_candidates(prefix_before, &pair);
+                    let margin = sc[1] - sc[0];
+                    if margin >= 0.85 {
+                        let conf = (100.0f32 / (1.0 + (-(margin - 0.85 + 1.5)).exp())).round().min(99.0) as i32;
+                        return Some((yo, conf));
+                    }
+                    return None;
+                }
+            }
+            if self.phrase.is_none() { return None; }
             let tid_e = self.phrase_w2i.get(&fnv64(raw_low)).copied()?;
             let tid_yo = self.phrase_w2i.get(&fnv64(&yo)).copied()?;
             if tid_e == tid_yo || !self.phrase_forward(prefix_before, false) { return None; }
@@ -1451,18 +1511,31 @@ impl RuEngine {
 
         let words: Vec<String> = pool.iter().map(|x| x.0.clone()).collect();
         let lm_s = self.core_score_candidates(prefix_before, &words);
-        let heads: Vec<_> = words.iter().map(|w| w.split_once(' ').map_or(w.as_str(), |x| x.0).to_owned()).collect();
-        let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &heads);
+        let pro_active = self.use_pro && self.phrase_pro.is_some();
         let mut ranked = Vec::with_capacity(words.len());
-        for (i, (word, _, _, edit)) in pool.into_iter().enumerate() {
-            let phrase_hit = ph_s.get(&heads[i]).copied();
-            let phrase_is_unk = phrase_hit.is_none();
-            let phrase = phrase_hit.unwrap_or(ph_unk);
-            let core = lm_s[i];
-            let row = crate::rank::features(self, low, &word, edit, core, phrase, phrase_is_unk);
-            #[cfg(test)]
-            crate::rank::trace(&word, &row);
-            ranked.push(Candidate { word, edit, core, phrase, probability: crate::rank::score(&row) });
+        if pro_active {
+            let pro_s = self.phrase_pro.as_mut().unwrap().score_candidates(prefix_before, &words);
+            for (i, (word, _, _, edit)) in pool.into_iter().enumerate() {
+                let phrase = pro_s[i];
+                let core = lm_s[i];
+                let row = crate::rank::features(self, low, &word, edit, core, phrase, false);
+                #[cfg(test)]
+                crate::rank::trace(&word, &row);
+                ranked.push(Candidate { word, edit, core, phrase, probability: crate::rank::score_pro(&row) });
+            }
+        } else {
+            let heads: Vec<_> = words.iter().map(|w| w.split_once(' ').map_or(w.as_str(), |x| x.0).to_owned()).collect();
+            let (ph_s, ph_unk) = self.phrase_score_words(prefix_before, &heads);
+            for (i, (word, _, _, edit)) in pool.into_iter().enumerate() {
+                let phrase_hit = ph_s.get(&heads[i]).copied();
+                let phrase_is_unk = phrase_hit.is_none();
+                let phrase = phrase_hit.unwrap_or(ph_unk);
+                let core = lm_s[i];
+                let row = crate::rank::features(self, low, &word, edit, core, phrase, phrase_is_unk);
+                #[cfg(test)]
+                crate::rank::trace(&word, &row);
+                ranked.push(Candidate { word, edit, core, phrase, probability: crate::rank::score(&row) });
+            }
         }
         crate::rank::normalize(&mut ranked);
         ranked

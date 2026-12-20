@@ -270,12 +270,23 @@ class SettingsWindow:
         c = self.app.cfg
 
         c1 = _card(f)
+        pro_ready = getattr(self.app.ru, 'pro_available', False)
+        pro_desc = (
+            'Отдельная 8-слойная 24K-BPE модель (~24 МБ, 0% <UNK>, корпус ~800 МБ). Выкл. = лёгкая Standard v3'
+            if pro_ready else
+            'Не установлена (положи отдельный файл ru_phrase_pro.bin в папку engine/)'
+        )
+        self._switches['pro_model'] = _toggle_row(
+            c1, 'Модель Tolk Pro (BPE v4 · 23.4M)', pro_desc,
+            bool(c.get('pro_model', True)) and pro_ready, lambda v: self._set_cfg('pro_model', v),
+        )
+        tk.Frame(c1, bg=BORDER, height=1).pack(fill='x', pady=6)
         self._switches['multi_word'] = _toggle_row(
-            c1, 'Предсказание фраз (2–3 слова вперёд)', 'RuPhrase v2 дописывает целые фразы по Tab после пробела',
+            c1, 'Предсказание фраз (2–3 слова вперёд)', 'Дописывает целые фразы по Tab после пробела',
             c.get('multi_word', True), lambda v: self._set_cfg('multi_word', v),
         )
         self._switches['eyo_fikator'] = _toggle_row(
-            c1, 'Умный ё-фикатор (еще → ещё, все ↔ всё)', 'Различает «всё хорошо» и «все люди» через нейросеть RuPhrase v2',
+            c1, 'Умный ё-фикатор (еще → ещё, все ↔ всё)', 'Различает «всё хорошо» и «все люди» по контексту',
             c.get('eyo_fikator', True), lambda v: self._set_cfg('eyo_fikator', v),
         )
         self._switches['grammar_fix'] = _toggle_row(
@@ -285,7 +296,7 @@ class SettingsWindow:
 
         c2 = _card(f)
         self._switches['ru_enabled'] = _toggle_row(
-            c2, 'Русский ИИ (RU · Rust SIMD)', 'RuCore v2 (1.1M) + RuPhrase v2 (24K слов, 10.7M) + Guard + 1.46M слов',
+            c2, 'Русский ИИ (RU · Rust SIMD)', 'RuCore v3 (3.5M) + RuPhrase v3/Pro + Guard + 1.46M слов + правый контекст',
             c.get('ru_enabled', True), lambda v: self._set_cfg('ru_enabled', v),
         )
         self._switches['en_enabled'] = _toggle_row(

@@ -4,6 +4,7 @@ use crate::fixer::RuEngine;
 
 const N_FEAT: usize = 32;
 const WEIGHTS: [f32; N_FEAT] = include!("rank_weights.in");
+const WEIGHTS_PRO: [f32; N_FEAT] = include!("rank_weights_pro.in");
 
 pub fn features(
     engine: &RuEngine,
@@ -113,6 +114,10 @@ pub fn score(row: &[f32; N_FEAT]) -> f32 {
     row.iter().zip(WEIGHTS).map(|(x, w)| x * w).sum()
 }
 
+pub fn score_pro(row: &[f32; N_FEAT]) -> f32 {
+    row.iter().zip(WEIGHTS_PRO).map(|(x, w)| x * w).sum()
+}
+
 pub struct Candidate {
     pub word: String,
     pub edit: f32,
@@ -167,6 +172,10 @@ pub fn trace(word: &str, row: &[f32; N_FEAT]) {
 #[ignore = "training only, invoked by train/train_rank.py"]
 fn rank_data() {
     let mut engine = RuEngine::load(std::path::Path::new("../../engine"));
+    if std::env::var_os("TOLK_RANK_PRO").is_some() {
+        assert!(engine.load_pro_file(std::path::Path::new("../../engine/ru_phrase_pro.bin")), "Missing ru_phrase_pro.bin");
+        engine.use_pro = true;
+    }
     let data = std::fs::read_to_string(std::env::var("TOLK_RANK_DATA").unwrap()).unwrap();
     for line in data.lines() {
         let mut fields = line.split('\t');

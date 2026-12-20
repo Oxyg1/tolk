@@ -1,3 +1,4 @@
+mod bpe;
 mod vsyo;
 mod rank;
 mod right_ctx;
@@ -246,7 +247,25 @@ pub extern "C" fn ms_ready_flags(eng: *const RuEngine) -> i32 {
     if !e.valid_hashes.is_empty() { f |= 8; }
     if !e.eyo_safe.is_empty() { f |= 16; }
     if e.en.core.is_some() { f |= 32; }
+    if e.phrase_pro.is_some() { f |= 64; }
+    if e.use_pro && e.phrase_pro.is_some() { f |= 128; }
     f
+}
+
+#[no_mangle]
+pub extern "C" fn ms_load_pro(eng: *mut RuEngine, path: *const c_char) -> i32 {
+    if eng.is_null() { return 0; }
+    let e = unsafe { &mut *eng };
+    let p = read_str(path);
+    if !p.is_empty() && e.load_pro_file(Path::new(p)) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn ms_set_pro_mode(eng: *mut RuEngine, enabled: i32) -> i32 {
+    if eng.is_null() { return 0; }
+    let e = unsafe { &mut *eng };
+    e.use_pro = enabled != 0 && e.phrase_pro.is_some();
+    if e.use_pro { 1 } else { 0 }
 }
 
 #[no_mangle]

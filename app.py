@@ -67,6 +67,7 @@ DEFAULT_CONFIG = {
     'autocomplete': True,
     'multi_word': True,
     'autofix': True,
+    'pro_model': True,
     'eyo_fikator': True,
     'grammar_fix': True,
     'layout_switch': True,
@@ -142,6 +143,18 @@ class MakesSenseApp:
             grammar=self.cfg.get('grammar_fix', True),
             multi_word=self.cfg.get('multi_word', True),
         )
+        pro_candidates = [
+            BASE_DIR / 'engine' / 'ru_phrase_pro.bin',
+            DATA_DIR / 'ru_phrase_pro.bin',
+        ]
+        if FROZEN:
+            exe_dir = Path(sys.executable).parent
+            pro_candidates += [exe_dir / 'engine' / 'ru_phrase_pro.bin', exe_dir / 'ru_phrase_pro.bin']
+        pro_file = next((p for p in pro_candidates if p.exists()), None)
+        if pro_file is not None:
+            self.ru.pro_path = pro_file
+            self.ru.pro_available = True
+            self.ru.set_pro_mode(bool(self.cfg.get('pro_model', True)), pro_path=pro_file)
         self.layout = LayoutSwitcher(self.ru, BASE_DIR / 'engine' / 'en_50k.txt')
         self.rgb = OpenRGBController()
         self.rgb.enabled = bool(self.cfg.get('rgb_enabled', True))
@@ -187,6 +200,9 @@ class MakesSenseApp:
             self.ru.tone_guard_enabled = bool(val)
         elif key == 'personal_memory':
             self.ru.memory = self.memory if val else None
+        elif key == 'pro_model':
+            active = self.ru.set_pro_mode(bool(val))
+            self._record(f'MODEL: {"Tolk Pro (BPE v4)" if active else "Tolk Standard (v3)"}')
         elif key in ('eyo_fikator', 'grammar_fix', 'multi_word'):
             if hasattr(self.ru, 'set_options'):
                 self.ru.set_options(

@@ -37,7 +37,7 @@ impl QMat {
         }
         let x_scale = max_a / 127.0f32;
         let inv_xs = 127.0f32 / max_a;
-        let mut xq = [0i8; 640];
+        let mut xq = [0i8; 2048];
         for j in 0..cols {
             xq[j] = (x[j] * inv_xs).round().clamp(-127.0, 127.0) as i8;
         }

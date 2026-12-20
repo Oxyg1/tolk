@@ -92,6 +92,11 @@ class NativeRussianEngine:
         self.last_conf: int = 0
         self._last_word_fix: tuple[str, str] | None = None
         self._prev_word_fix: tuple[str, str] | None = None
+        self.engine_dir = engine_dir
+        self.pro_path = engine_dir / 'ru_phrase_pro.bin'
+        self.pro_available = self.pro_path.exists()
+        self.pro_loaded = False
+        self.pro_active = False
         self._load_user()
 
         flags = self._dll.ms_ready_flags(self._ptr)
@@ -148,6 +153,12 @@ class NativeRussianEngine:
         d.ms_ready_flags.argtypes = [ctypes.c_void_p]
         d.ms_ready_flags.restype = ctypes.c_int
         d.ms_set_options.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        if hasattr(d, 'ms_load_pro'):
+            d.ms_load_pro.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+            d.ms_load_pro.restype = ctypes.c_int
+        if hasattr(d, 'ms_set_pro_mode'):
+            d.ms_set_pro_mode.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            d.ms_set_pro_mode.restype = ctypes.c_int
         d.ms_en_is_valid.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         d.ms_en_is_valid.restype = ctypes.c_int
         d.ms_en_find_fix.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
@@ -155,6 +166,23 @@ class NativeRussianEngine:
         d.ms_en_complete.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         d.ms_en_complete.restype = ctypes.c_int
 
+
+    @_serialized
+    def set_pro_mode(self, enabled: bool, pro_path: Path | None = None) -> bool:
+        if not getattr(self, '_ptr', None) or not hasattr(self._dll, 'ms_set_pro_mode'):
+            self.pro_active = False
+            return False
+        if pro_path is not None:
+            self.pro_path = Path(pro_path)
+            self.pro_available = self.pro_path.exists()
+        if enabled:
+            if not self.pro_loaded and self.pro_path.exists() and hasattr(self._dll, 'ms_load_pro'):
+                self.pro_loaded = bool(self._dll.ms_load_pro(self._ptr, str(self.pro_path).encode('utf-8')))
+            self.pro_active = bool(self._dll.ms_set_pro_mode(self._ptr, 1)) if self.pro_loaded else False
+        else:
+            self._dll.ms_set_pro_mode(self._ptr, 0)
+            self.pro_active = False
+        return self.pro_active
 
     @_serialized
     def set_options(self, eyo: bool = False, grammar: bool = True, multi_word: bool = True) -> None:
