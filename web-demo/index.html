@@ -1,243 +1,308 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Tolk | Локальная русско-английская нейро-клавиатура (Rust WASM)</title>
-  <meta name="description" content="4 локальные INT8-нейросети в Rust WebAssembly: автофикс опечаток, нейро-раскладка, фразы по Tab, живой рентген вероятностей и Enter Guard. 0 байт в облако." />
-  <meta property="og:title" content="Tolk | Локальная нейро-клавиатура (Rust WASM)" />
-  <meta property="og:description" content="4 INT8-нейросети в браузере без сервера: живой рентген вероятностей, тепловая карта клавиш и результаты тестов Windows." />
-  <meta property="og:image" content="./og-banner.png" />
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-  <link rel="icon" href="./favicon.ico" sizes="any" />
-  <link rel="stylesheet" href="./styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tolk — посмотрите, как думает клавиатура (Rust WASM)</title>
+<meta name="description" content="Умный нейро-Т9 для ПК и браузера: 4 локальные INT8-нейросети в Rust WebAssembly, автофикс опечаток, раскладка ghbdtn → привет, фразы по Tab. 0 байт в облако.">
+<meta property="og:title" content="Tolk — посмотрите, как думает клавиатура">
+<meta property="og:description" content="Локальная русско-английская нейро-клавиатура в браузере и на Windows. 96% точность, 1.3 мс, 0 байт на сервер.">
+<meta property="og:image" content="./og-banner.png">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="icon" href="./favicon.ico" sizes="any">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Golos+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0f0b09;--panel:#18120f;--panel2:#211915;--line:#362a23;
+  --ink:#f0eae1;--muted:#a99c91;--sig:#f4562f;--sig2:#ff724c;--ok:#4ade80;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Golos Text',system-ui,sans-serif;
+  background-image:radial-gradient(640px 320px at 82% -6%,rgba(244,86,47,.14),transparent 70%)}
+a{color:var(--sig);text-decoration:none}
+a:hover{text-decoration:underline}
+
+.topbar{position:sticky;top:0;z-index:20;background:rgba(15,11,9,.84);backdrop-filter:blur(12px);border-bottom:1px solid rgba(54,42,35,.65)}
+.topbar-in{max-width:1180px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font:800 18px/1 Unbounded,sans-serif;letter-spacing:.04em}
+.brand:hover{text-decoration:none}
+.top-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pill-link{display:inline-flex;align-items:center;gap:6px;padding:8px 15px;border-radius:99px;font:600 13.5px/1 'Golos Text',sans-serif;
+  background:var(--panel2);color:var(--ink);border:1px solid var(--line);transition:background .15s,border-color .15s}
+.pill-link:hover{background:#2c211b;border-color:#534137;text-decoration:none}
+.pill-link.primary{background:var(--sig);color:#140f0c;border-color:var(--sig)}
+.pill-link.primary:hover{background:var(--sig2);border-color:var(--sig2)}
+
+main{max-width:1180px;margin:auto;padding:18px 20px 56px}
+.hero-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:10px 0 6px}
+h1{font:800 clamp(24px,4vw,46px)/1.12 Unbounded,sans-serif;margin:0;letter-spacing:-.02em}
+.status{color:var(--muted);margin:6px 0 0;font-size:15px;display:flex;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--sig);display:inline-block;flex:none}
+.dot.ok{background:var(--ok);box-shadow:0 0 10px rgba(74,222,128,.55)}
+
+canvas{display:block;width:100%;height:min(62vh,560px);min-height:430px;border-radius:20px}
+.input-row{display:flex;gap:10px;align-items:stretch;margin-top:6px;flex-wrap:wrap}
+input{flex:1 1 320px;min-width:0;font:500 19px Unbounded,sans-serif;background:var(--panel);color:var(--ink);
+  border:1px solid #4a3c33;border-radius:14px;padding:15px 18px}
+input:focus{outline:2px solid var(--sig);border-color:var(--sig)}
+input::placeholder{color:#776a60;font-family:'Golos Text',sans-serif;font-weight:400;font-size:16px}
+.btn{font:600 15px 'Golos Text',sans-serif;background:var(--sig);color:#140f0c;border:0;border-radius:14px;padding:0 22px;cursor:pointer;min-height:52px;transition:background .15s}
+.btn:hover{background:var(--sig2)}
+
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0}
+.chip{font:500 13px 'Golos Text',sans-serif;background:var(--panel);color:var(--muted);border:1px solid var(--line);
+  border-radius:99px;padding:6px 13px;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.chip:hover{color:var(--ink);border-color:var(--sig);background:var(--panel2)}
+
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;margin:24px 0 36px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+h2{font:700 15px Unbounded,sans-serif;margin:0 0 12px;color:var(--ink)}
+.muted{color:var(--muted);margin:0;font-size:14.5px}
+.r{display:grid;grid-template-columns:9.5em 1fr 3.6em;gap:10px;align-items:center;margin:9px 0;font-size:15px}
+.r span:last-child{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.r i{display:block;height:10px;border-radius:5px;background:var(--sig);transition:width .4s ease}
+
+.metrics-sec{margin:40px 0 28px}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.sec-head h2{font-size:18px;margin:0}
+.sec-note{color:var(--muted);font-size:13.5px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.stat-v{font:800 clamp(24px,2.8vw,34px)/1.05 Unbounded,sans-serif;color:var(--sig);font-variant-numeric:tabular-nums}
+.stat-l{font:600 14px/1.3 'Golos Text',sans-serif;color:var(--ink);margin-top:8px}
+.stat-s{font-size:12.5px;color:var(--muted);margin-top:4px}
+
+.dl-band{background:linear-gradient(135deg,#1d1511 0%,#15100d 100%);border:1px solid #4a3529;border-radius:22px;
+  padding:26px 28px;display:flex;align-items:center;justify-content:space-between;gap:22px;flex-wrap:wrap;margin:28px 0 24px}
+.dl-copy{max-width:620px}
+.dl-copy h2{font-size:20px;margin:0 0 6px}
+.dl-copy p{color:var(--muted);margin:0;font-size:14.5px}
+.dl-btns{display:flex;gap:10px;flex-wrap:wrap}
+.cta{display:inline-flex;align-items:center;gap:8px;padding:13px 22px;border-radius:99px;font:600 14.5px/1 'Golos Text',sans-serif;transition:background .15s,border-color .15s}
+.cta.primary{background:var(--sig);color:#140f0c}
+.cta.primary:hover{background:var(--sig2);text-decoration:none}
+.cta.sec{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
+.cta.sec:hover{background:#2d221c;border-color:#5a463b;text-decoration:none}
+
+footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-top:16px;border-top:1px solid rgba(54,42,35,.65);font-size:13.5px;color:var(--muted)}
+@media(max-width:860px){.stats{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.stats{grid-template-columns:1fr}.dl-band{padding:20px}}
+</style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a href="#top" class="brand" aria-label="Tolk">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
-          <rect x="20" y="20" width="216" height="60" rx="16" fill="#F0EAE1"/>
-          <rect x="98" y="100" width="60" height="136" rx="16" fill="#F0EAE1"/>
-          <circle cx="206" cy="206" r="28" fill="#F4562F"/>
-        </svg>
-        <span class="brand-word">TOLK</span>
-      </a>
+<header class="topbar">
+  <div class="topbar-in">
+    <a href="#top" class="brand" aria-label="Tolk">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="26" height="26" aria-hidden="true">
+        <rect x="20" y="20" width="216" height="60" rx="16" fill="#F0EAE1"/>
+        <rect x="98" y="100" width="60" height="136" rx="16" fill="#F0EAE1"/>
+        <circle cx="206" cy="206" r="28" fill="#F4562F"/>
+      </svg>
+      <span>TOLK</span>
+    </a>
+    <div class="top-r">
+      <a class="pill-link" href="./lab.html">Лаборатория</a>
+      <a class="pill-link" href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">GitHub</a>
+      <a class="pill-link primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener">Скачать Windows</a>
+    </div>
+  </div>
+</header>
 
-      <div class="status-chip" id="status-chip" role="status" title="RuCore v3 (3.5M) · RuPhrase v3 (42K) · EnCore v1 · RuGuard">
-        <i class="led"></i>
-        <span id="status-text">Загрузка WASM...</span>
+<main id="top">
+  <div class="hero-head">
+    <div>
+      <h1>Посмотрите, как думает клавиатура</h1>
+      <p class="status" role="status"><i id="dot" class="dot"></i><span id="st">Загружаю нейросети прямо в ваш браузер…</span></p>
+    </div>
+  </div>
+
+  <canvas id="c" aria-hidden="true"></canvas>
+
+  <div class="input-row">
+    <input id="in" aria-label="Поле для ввода" placeholder="Пишите сами: ghbdtn, првиет, какдела, пргрмма, доброе (+Tab)…" autocomplete="off" spellcheck="false" disabled>
+    <button id="auto" class="btn" type="button">Автодемо</button>
+  </div>
+
+  <div class="chips" aria-label="Примеры для проверки">
+    <button class="chip" type="button" data-try="ghbdtn ">ghbdtn → привет</button>
+    <button class="chip" type="button" data-try="првиет ">првиет → привет</button>
+    <button class="chip" type="button" data-try="какдела ">какдела → как дела</button>
+    <button class="chip" type="button" data-try="пргрмма ">пргрмма → программа</button>
+    <button class="chip" type="button" data-try="севодня ">севодня → сегодня</button>
+    <button class="chip" type="button" data-try="доброе ">доброе (+Tab)</button>
+  </div>
+
+  <div class="g">
+    <section class="panel"><h2>Кандидаты на исправление</h2><div id="cand"><p class="muted">Появятся после первой опечатки.</p></div></section>
+    <section class="panel"><h2>Какое слово дальше</h2><div id="next"><p class="muted">Ожидаю ввод…</p></div></section>
+  </div>
+
+  <section class="metrics-sec" aria-label="Проверенные метрики Windows x64">
+    <div class="sec-head">
+      <h2>Проверено на отложенных тестах Windows (Tolk Pro BPE v4)</h2>
+      <span class="sec-note">Локально на CPU (AVX2) · в браузере работает базовая WASM-модель v3</span>
+    </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-v">96.0%</div>
+        <div class="stat-l">3 000 опечаток</div>
+        <div class="stat-s">97.1% точность · 97.05% с правым контекстом</div>
       </div>
-
-      <div class="top-actions">
-        <div class="lang-switch" role="group" aria-label="Язык интерфейса">
-          <button type="button" class="ls-btn active" data-ui-lang="ru">RU</button>
-          <button type="button" class="ls-btn" data-ui-lang="en">EN</button>
-        </div>
-        <a class="nav-btn" href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">GitHub</a>
-        <a class="nav-btn primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener" data-i18n="dl_win">Windows .exe</a>
+      <div class="stat">
+        <div class="stat-v">84.5%</div>
+        <div class="stat-l">Двойные опечатки</div>
+        <div class="stat-s">1 600 длинных слов с 2 разнесёнными ошибками</div>
+      </div>
+      <div class="stat">
+        <div class="stat-v">96.8%</div>
+        <div class="stat-l">Сдвиг пробела</div>
+        <div class="stat-s">знае тгде → знает где · 0 / 2 052 ложных правок</div>
+      </div>
+      <div class="stat">
+        <div class="stat-v">1.3 мс</div>
+        <div class="stat-l">Медианная подсказка</div>
+        <div class="stat-s">100% офлайн · 0 байт на сервер · MIT</div>
       </div>
     </div>
-  </header>
+  </section>
 
-  <main id="top" class="page">
-    <section class="hero">
-      <h1 data-i18n="hero_h1">Локальная нейро-клавиатура для русского и английского</h1>
-      <p data-i18n="hero_sub">4 INT8-нейросети в Rust WebAssembly · 0 байт на сервер. Начни печатать или выбери сценарий ниже.</p>
-    </section>
+  <section class="dl-band" aria-label="Скачать Tolk для Windows">
+    <div class="dl-copy">
+      <h2>Умный нейро-Т9 для всего Windows</h2>
+      <p>Работает в Telegram, браузере, играх и любых окнах. Портативный архив с Rust AVX2 DLL, автопереключением раскладки, Enter Guard и отдельной моделью Tolk Pro BPE v4 (21 МБ). Без Python и Node.js.</p>
+    </div>
+    <div class="dl-btns">
+      <a class="cta primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener">Скачать для Windows (.zip)</a>
+      <a class="cta sec" href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">GitHub (MIT)</a>
+      <a class="cta sec" href="./lab.html">Подробная лаборатория →</a>
+    </div>
+  </section>
 
-    <section class="workbench" aria-label="Интерактивная песочница и рентген нейросети">
-      <div class="instrument">
-        <div class="editor-shell">
-          <div class="editor-meta">
-            <span class="badge-lang" id="lang-badge">RU</span>
-            <span class="editor-keys" data-i18n="ed_keys">Space: фикс · Tab: фраза · Enter: Guard</span>
-            <button type="button" class="icon-btn" id="btn-clear" title="Очистить" aria-label="Очистить">✕</button>
-          </div>
-          <div class="editor-body">
-            <div id="ghost-layer" class="ghost-layer" aria-hidden="true"></div>
-            <textarea id="editor" rows="3" spellcheck="false" autocomplete="off"
-              placeholder="Попробуй: првиет ккак длеа / ghbdtn / надо учится / доброе (+Tab)"></textarea>
-          </div>
-          <div id="hud-pill" class="hud-pill hidden" aria-live="polite">
-            <span id="hud-kind" class="hud-kind">TAB</span>
-            <span id="hud-main" class="hud-main"></span>
-            <span id="hud-sub" class="hud-sub"></span>
-          </div>
-        </div>
+  <footer>
+    <span>Буквы, слова и их вероятности считает настоящий движок Tolk на вашем устройстве. Линии и вспышки сети служат иллюстрацией.</span>
+    <span><a href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">Исходный код</a> · Inspired by <a href="https://huggingface.co/spaces/makes-sense/keyboard" target="_blank" rel="noopener">makes-sense/keyboard</a></span>
+  </footer>
+</main>
+<script type="module">
+import { TolkWasmEngine } from './engine.js';
+const $=id=>document.getElementById(id), cv=$('c'), x=cv.getContext('2d'), inp=$('in'), dot=$('dot');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const KB=['йцукенгшщзхъ','фывапролджэ','ячсмитьбю'], EN="qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+let W=800,H=480,parts=[],sparks=[],nodes=[],keys={},probs=[],word='Tolk.',hot=0;
 
-        <div class="demo-bar" aria-label="Быстрые сценарии">
-          <div class="chips">
-            <button type="button" class="chip" data-demo="првиет ккак длеа " data-i18n="c_typo">Опечатки</button>
-            <button type="button" class="chip" data-demo="ghbdtn rfr ltkf " data-i18n="c_lay">ghbdtn → привет</button>
-            <button type="button" class="chip" data-demo="надо учится и одеть куртку " data-i18n="c_ctx">Контекст</button>
-            <button type="button" class="chip" data-demo="доброе " data-pause="1" data-i18n="c_tab">Фраза по Tab</button>
-            <button type="button" class="chip" data-demo="мой пин 4921" data-enter="1" data-i18n="c_guard">Enter Guard</button>
-          </div>
-          <button type="button" class="opts-toggle" id="btn-opts" aria-expanded="false" data-i18n="btn_opts">Настройки</button>
-        </div>
-
-        <div id="opts-drawer" class="opts-drawer hidden">
-          <div class="toggles" role="group" aria-label="Параметры движка">
-            <label class="tgl"><input type="checkbox" id="opt-autofix" checked /><span data-i18n="t_fix">Автофикс</span></label>
-            <label class="tgl"><input type="checkbox" id="opt-eyo" checked /><span data-i18n="t_eyo">ё-фикатор</span></label>
-            <label class="tgl"><input type="checkbox" id="opt-grammar" checked /><span data-i18n="t_gram">Грамматика</span></label>
-            <label class="tgl"><input type="checkbox" id="opt-layout" checked /><span data-i18n="t_lay">Раскладка</span></label>
-            <label class="tgl"><input type="checkbox" id="opt-guard" checked /><span>Enter Guard</span></label>
-            <label class="tgl"><input type="checkbox" id="opt-sound" /><span data-i18n="t_snd">Звук</span></label>
-          </div>
-          <div class="extra-demos">
-            <button type="button" class="chip chip-sm" data-demo="он не знае тгде " data-i18n="c_sp">знае тгде → знает где</button>
-            <button type="button" class="chip chip-sm" data-demo="кажддгй женщины " data-i18n="c_rc">кажддгй женщины</button>
-            <button type="button" class="chip chip-sm" data-demo="открой пшерги " data-i18n="c_gh">пшерги → github</button>
-            <button type="button" class="chip chip-sm" data-demo="у меня все хорошо " data-i18n="c_yo">всё vs все</button>
-            <button type="button" class="chip chip-sm" data-demo="see you tomor" data-pause="1" data-i18n="c_en">English AI</button>
-            <button type="button" class="chip chip-sm" id="btn-convert">Ctrl+Shift+L</button>
-          </div>
-        </div>
-
-        <div class="deck-bar">
-          <span class="deck-title" data-i18n="kb_title">Подсветка клавиш (как на OpenRGB)</span>
-          <div class="kb-modes" role="group" aria-label="Режим подсветки">
-            <button type="button" class="km-btn active" data-kb-mode="top3" data-i18n="km_top3">Топ-3</button>
-            <button type="button" class="km-btn" data-kb-mode="heatmap" data-i18n="km_heat">Тепловая карта</button>
-          </div>
-        </div>
-        <div id="keyboard" class="keyboard" role="group" aria-label="Интерактивная 65% RGB-клавиатура"></div>
-
-        <div class="event-bar">
-          <span id="last-event" class="last-event" data-i18n="ev_idle">Готов к вводу · нажми любой сценарий выше</span>
-          <span id="perf-pill" class="mono dim">0.0 ms</span>
-        </div>
-      </div>
-
-      <aside class="xray" aria-label="Живой рентген нейросети">
-        <div class="xray-head">
-          <h2 data-i18n="xr_title">Внутри нейросети</h2>
-          <span class="xr-live" id="xr-entropy">H = 0.00 бит</span>
-        </div>
-
-        <div id="xr-tokens" class="token-strip" aria-label="Активные токены"></div>
-
-        <div class="xr-block">
-          <div class="xr-lbl">
-            <span data-i18n="xr_chars">Следующая буква</span>
-            <span id="xr-char-model" class="mono dim">RuCore v3</span>
-          </div>
-          <div id="xr-char-bars" class="bar-list"></div>
-        </div>
-
-        <div class="xr-block">
-          <div class="xr-lbl">
-            <span data-i18n="xr_words">Следующее слово</span>
-            <span class="mono dim">RuPhrase v3</span>
-          </div>
-          <div id="xr-word-bars" class="bar-list"></div>
-        </div>
-
-        <div class="xr-block">
-          <div class="xr-lbl">
-            <span data-i18n="xr_duel">Последний выбор</span>
-            <span id="xr-duel-kind" class="mono sig">LIVE</span>
-          </div>
-          <div id="xr-duel" class="duel-box"></div>
-        </div>
-
-        <div class="xr-block">
-          <div class="xr-lbl">
-            <span>Enter Guard</span>
-            <span id="xr-guard-val" class="mono">0.00</span>
-          </div>
-          <div class="guard-meter">
-            <div id="xr-guard-fill" class="guard-fill"></div>
-            <div class="guard-thr" title="Threshold"></div>
-          </div>
-        </div>
-      </aside>
-    </section>
-
-    <!-- ACT 2: ONE FOCUSED TABBED LAB -->
-    <section class="lab-section" aria-label="Как устроен Tolk">
-      <div class="lab-head">
-        <h2 data-i18n="lab_h2">Как это работает</h2>
-        <div class="lab-tabs" role="tablist" aria-label="Разделы лаборатории">
-          <button type="button" class="lab-tab active" role="tab" aria-selected="true" data-tab="duels" data-i18n="tab_duels">Смысловые дуэли</button>
-          <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="engine" data-i18n="tab_engine">Физика ЙЦУКЕН и движок</button>
-          <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="bench" data-i18n="tab_bench">Тесты Windows</button>
-        </div>
-      </div>
-
-      <div id="tab-duels" class="tab-panel active" role="tabpanel">
-        <div class="tab-bar">
-          <p data-i18n="duels_sub">Оба слова есть в словаре. Только контекст нейросети решает, что исправить, а что не трогать.</p>
-          <div class="tab-act">
-            <span id="duels-time" class="mono dim"></span>
-            <button type="button" id="btn-run-duels" class="act-btn" data-i18n="duels_run">Прогнать в WASM</button>
-          </div>
-        </div>
-        <div id="duels-grid" class="duels-grid"></div>
-      </div>
-
-      <div id="tab-engine" class="tab-panel" role="tabpanel" hidden>
-        <div id="pipeline" class="pipeline" role="tablist" aria-label="Этапы Rust-движка">
-          <button type="button" class="pipe-node active" data-stage="input"><b data-i18n="st_in">Ввод</b><small>WH_KEYBOARD_LL</small></button>
-          <button type="button" class="pipe-node" data-stage="layout"><b data-i18n="st_lay">Раскладка</b><small>EN ↔ RU</small></button>
-          <button type="button" class="pipe-node" data-stage="hash"><b data-i18n="st_hash">1.46M FNV-1a</b><small>0.3 мкс</small></button>
-          <button type="button" class="pipe-node" data-stage="physics"><b data-i18n="st_phys">ЙЦУКЕН</b><small>Edit-1 / Edit-2</small></button>
-          <button type="button" class="pipe-node" data-stage="neural"><b data-i18n="st_nn">SwiGLU+RoPE</b><small>INT8 AVX2</small></button>
-          <button type="button" class="pipe-node" data-stage="context"><b data-i18n="st_ctx">Контекст</b><small>-тся / ё / Guard</small></button>
-        </div>
-        <div class="pipe-split">
-          <div id="pipe-detail" class="pipe-detail"></div>
-          <div class="physics-lab">
-            <div class="plab-head">
-              <b data-i18n="phys_h">Матрица соседних клавиш ЙЦУКЕН</b>
-              <span id="phys-readout" class="mono sig">Наведи на клавишу</span>
-            </div>
-            <div id="phys-kb" class="phys-kb"></div>
-            <p class="plab-note" data-i18n="phys_note">Сдвиг рядов [0.0 / 0.35 / 0.85]. Соседи в радиусе r <= 1.38 получают физический приоритет.</p>
-          </div>
-        </div>
-      </div>
-
-      <div id="tab-bench" class="tab-panel" role="tabpanel" hidden>
-        <p class="bench-note" data-i18n="bench_sub">Windows x64 (Ryzen 5 7500F AVX2) · отложенные выборки корпуса · подсказки за 1.2 мс.</p>
-        <div class="bench-split">
-          <div class="bench-bars" id="bench-bars"></div>
-          <div class="table-card">
-            <h3 data-i18n="mod_h3">4 локальные INT8-модели (без Node.js)</h3>
-            <table class="data-table">
-              <thead>
-                <tr><th data-i18n="th_mod">Модель</th><th data-i18n="th_arch">Архитектура</th><th data-i18n="th_sz">Вес</th><th>CPU</th></tr>
-              </thead>
-              <tbody>
-                <tr><td><b>RuCore v3</b></td><td>8L SwiGLU+RoPE · 3.55M</td><td class="mono sig">3.54 MB</td><td class="mono">0.3 ms</td></tr>
-                <tr><td><b>RuPhrase v3</b></td><td>6L SwiGLU+RoPE · 42K + ё</td><td class="mono sig">15.8 MB</td><td class="mono">1.4 ms</td></tr>
-                <tr><td><b>EnCore v1</b></td><td>5L SwiGLU+RoPE · 536K</td><td class="mono sig">545 KB</td><td class="mono">0.5 ms</td></tr>
-                <tr><td><b>RuGuard</b></td><td>524288-dim n-gram INT8</td><td class="mono sig">512 KiB</td><td class="mono">0.08 ms</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="download-band" aria-label="Скачать Tolk для Windows">
-      <div class="dl-copy">
-        <h2 data-i18n="dl_h2">Tolk для всего Windows</h2>
-        <p data-i18n="dl_sub">Работает в Telegram, браузере и любых окнах. Портативный архив с AVX2 DLL, автопаузой в IDE и паролях, OpenRGB SDK. Без Python и Node.js.</p>
-      </div>
-      <div class="dl-actions">
-        <a class="cta-primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener" data-i18n="dl_btn">Скачать для Windows (.zip)</a>
-        <a class="cta-sec" href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener" data-i18n="dl_src">GitHub (MIT)</a>
-      </div>
-    </section>
-
-    <footer class="footer">
-      <span><b>TOLK</b> · 100% local RU + EN neural keyboard (Rust AVX2 + WASM)</span>
-      <span>Inspired by <a href="https://huggingface.co/spaces/makes-sense/keyboard" target="_blank" rel="noopener">makes-sense/keyboard</a> · MIT</span>
-    </footer>
-  </main>
-  <script type="module" src="./app.js"></script>
+function layout(){
+  const d=Math.min(devicePixelRatio||1,2);W=cv.clientWidth||800;H=cv.clientHeight||480;
+  cv.width=W*d;cv.height=H*d;x.setTransform(d,0,0,d,0,0);
+  nodes=[];for(let l=0;l<8;l++)for(let n=0;n<6;n++)nodes.push({l,x:W*(.1+l*.8/7),y:H*(.28+n*.046+(l%2)*.018)});
+  keys={};const s=Math.min(44,(W-24)/12.6);
+  KB.forEach((r,j)=>[...r].forEach((c,i)=>keys[c]={x:W/2+(i-(r.length-1)/2)*s,y:H-s*(2.65-j)-8,s:s-5,f:0}));
+  show(word);
+}
+function show(t,boom){
+  word=t||'Tolk.';const o=document.createElement('canvas');o.width=Math.max(1,W|0);o.height=Math.max(1,(H*.25)|0);
+  const g=o.getContext('2d');let f=Math.min(112,H*.175);
+  g.font=`800 ${f}px Unbounded,sans-serif`;f=Math.min(f,f*(W-36)/Math.max(1,g.measureText(word).width));
+  g.font=`800 ${f}px Unbounded,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
+  g.fillText(word,W/2,o.height/2);
+  const px=g.getImageData(0,0,o.width,o.height).data,pts=[],step=W<600?3:4;
+  for(let y=0;y<o.height;y+=step)for(let i=0;i<o.width;i+=step)if(px[(y*o.width+i)*4+3]>128)pts.push([i,y+10]);
+  pts.sort(()=>Math.random()-.5);
+  while(parts.length<pts.length)parts.push({x:Math.random()*W,y:H*.45,vx:0,vy:0});
+  parts.length=pts.length;
+  parts.forEach((p,i)=>{p.tx=pts[i][0];p.ty=pts[i][1];if(boom){p.vx=(Math.random()-.5)*42;p.vy=Math.random()*28}});
+}
+function fire(ch,n=14){
+  const i=EN.indexOf(ch),k=keys[ch]||keys[[...KB.join('')][i]];
+  if(!k)return;k.f=1;hot=1;
+  for(let j=0;j<n;j++)sparks.push({path:[k,...Array.from({length:8},(_,l)=>nodes[l*6+(Math.random()*6|0)]),{x:W/2,y:H*.14}],t:-j*.12});
+}
+function draw(time){
+  x.globalCompositeOperation='source-over';x.fillStyle='rgba(15,11,9,.36)';x.fillRect(0,0,W,H);
+  x.globalCompositeOperation='lighter';hot*=.96;
+  x.lineWidth=1;x.strokeStyle=`rgba(244,86,47,${.04+hot*.075})`;x.beginPath();
+  for(const a of nodes)for(const b of nodes)if(b.l===a.l+1){x.moveTo(a.x,a.y);x.lineTo(b.x,b.y)}x.stroke();
+  nodes.forEach((n,i)=>{x.fillStyle=`rgba(255,150,110,${.26+.5*hot*Math.abs(Math.sin(time/300+i))})`;x.beginPath();x.arc(n.x,n.y,3,0,7);x.fill()});
+  sparks=sparks.filter(s=>s.t<s.path.length-1);
+  x.fillStyle='#ff8a4c';
+  for(const s of sparks){s.t+=.11;if(s.t<0)continue;const i=Math.min(s.t|0,s.path.length-2),f=s.t-i,a=s.path[i],b=s.path[i+1];
+    x.beginPath();x.arc(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f,2.5,0,7);x.fill()}
+  for(const p of parts){
+    if(calm){p.x=p.tx;p.y=p.ty}else{p.vx=(p.vx+(p.tx-p.x)*.025)*.84;p.vy=(p.vy+(p.ty-p.y)*.025)*.84;p.x+=p.vx;p.y+=p.vy}
+    const v=Math.min(1,Math.hypot(p.vx,p.vy)/9);
+    x.fillStyle=`rgb(${240+15*v},${234-140*v},${225-180*v})`;x.fillRect(p.x,p.y,2.4,2.4)}
+  x.textAlign='center';x.textBaseline='middle';
+  probs.forEach(([c,p],i)=>{const a=(i-(probs.length-1)/2)*Math.min(86,W/8),r=11+Math.sqrt(p)*24,y=H*.60+Math.sin(time/600+i)*4;
+    x.fillStyle=`rgba(244,86,47,${.18+p*.72})`;x.beginPath();x.arc(W/2+a,y,r,0,7);x.fill();
+    x.fillStyle='#fff';x.font=`800 ${r*.84}px Unbounded,sans-serif`;x.fillText(c===' '?'␣':c,W/2+a,y)});
+  x.globalCompositeOperation='source-over';
+  for(const [c,k] of Object.entries(keys)){k.f*=.92;
+    x.fillStyle=`rgb(${38+206*k.f},${29+57*k.f},${25+22*k.f})`;x.beginPath();x.roundRect(k.x-k.s/2,k.y-k.s/2,k.s,k.s,7);x.fill();
+    x.fillStyle='#f0eae1';x.font=`600 ${k.s*.44}px 'Golos Text',sans-serif`;x.fillText(c,k.x,k.y)}
+  requestAnimationFrame(draw);
+}
+function bars(el,list,emptyMsg){
+  if(!list||!list.length){if(emptyMsg)el.innerHTML=`<p class="muted">${emptyMsg}</p>`;return}
+  el.replaceChildren(...list.slice(0,4).map(([w,p])=>{const r=document.createElement('div');r.className='r';
+    const a=document.createElement('span'),b=document.createElement('i'),c=document.createElement('span');
+    a.textContent=w;b.style.width=Math.max(2,p*100)+'%';c.textContent=Math.round(p*100)+'%';r.append(a,b,c);return r}));
+}
+const eng=new TolkWasmEngine();let sug='',run=0;
+function step(){
+  if(!eng.ready)return;
+  const v=inp.value,ch=v.slice(-1).toLowerCase(),head=v.trimEnd();
+  const last=head.split(' ').pop()||'',before=head.slice(0,head.length-last.length);
+  if(ch&&ch!==' ')fire(ch);
+  sug='';
+  if(v.endsWith(' ')&&last){
+    const lay=/^[a-z\[\];',.]+$/i.test(last)&&eng.checkLayoutEnToRu(last);
+    const insp=!lay&&eng.inspectFix(before,last);
+    const fix=lay||eng.ruFindFix(before,last);
+    if(insp?.cands?.length)bars($('cand'),insp.cands.map(c=>[c.w,c.prob]));
+    if(fix&&fix.newWord!==last){
+      inp.value=before+fix.newWord+' ';
+      if(!insp?.cands?.length)bars($('cand'),[[fix.newWord,(fix.conf||99)/100]]);
+      show(last);setTimeout(()=>{show(fix.newWord,!calm);for(const c of fix.newWord)fire(c,3)},520);
+    }else show(last);
+  }else if(v)show(v.split(' ').pop());
+  const n=eng.inspectNext(inp.value,'ru');
+  probs=n?.chars.slice(0,W<600?5:7)||[];
+  bars($('next'),n?.words||[],'Продолжайте ввод…');
+  if(inp.value.endsWith(' ')){const s=eng.complete(inp.value,'','ru');
+    if(s?.offering){sug=s.suggestion;$('st').textContent=`Tolk предлагает «${sug}» — нажмите Tab`}}
+}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function playLine(line,me){
+  inp.value='';
+  for(const c of line){if(me!==run)return;inp.value+=c;step();await wait(200)}
+  await wait(1650);if(me!==run)return;
+  if(line==='доброе '&&sug){inp.value+=sug;show(sug,!calm);for(const c of sug)fire(c,4);await wait(1800)}
+}
+async function demo(){
+  const me=++run;
+  while(me===run){
+    for(const line of ['ghbdtn ','првиет ','какдела ','пргрмма ','севодня ','доброе ']){
+      await playLine(line,me);if(me!==run)return;
+    }
+  }
+}
+document.querySelectorAll('[data-try]').forEach(btn=>btn.onclick=async()=>{
+  if(!eng.ready)return;const me=++run;inp.focus();await playLine(btn.dataset.try,me);
+});
+inp.oninput=()=>{run++;$('st').textContent='Всё считается локально в вашем браузере (0 байт в сеть)';step()};
+inp.onkeydown=e=>{if(e.key==='Tab'&&sug&&!e.shiftKey){e.preventDefault();run++;inp.value+=sug+' ';show(sug,true);sug='';step()}};
+$('auto').onclick=()=>eng.ready&&demo();
+addEventListener('resize',layout);
+await document.fonts.load('800 40px Unbounded','Tolk привет').catch(()=>{});
+layout();requestAnimationFrame(draw);
+try{
+  await eng.init((p,label)=>$('st').textContent=p<100?`${label} ${p}%`:label,(tag,state)=>{
+    if(tag==='ruphrase'&&state==='ready'){dot.classList.add('ok');inp.disabled=false;$('st').textContent='4 нейросети активны · 0 байт в сеть. Смотрите или пишите сами.';demo()}
+    if(tag==='ruphrase'&&state==='err')$('st').textContent='Не загрузилась фразовая модель. Обновите страницу.';
+  });
+}catch(e){$('st').textContent='Движок не загрузился. Откройте страницу через веб-сервер и обновите. '+e.message}
+</script>
 </body>
 </html>

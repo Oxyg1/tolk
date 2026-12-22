@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tolk | Локальная русско-английская нейро-клавиатура (Rust WASM)</title>
+  <meta name="description" content="4 локальные INT8-нейросети в Rust WebAssembly: автофикс опечаток, нейро-раскладка, фразы по Tab, живой рентген вероятностей и Enter Guard. 0 байт в облако." />
+  <meta property="og:title" content="Tolk | Локальная нейро-клавиатура (Rust WASM)" />
+  <meta property="og:description" content="4 INT8-нейросети в браузере без сервера: живой рентген вероятностей, тепловая карта клавиш и результаты тестов Windows." />
+  <meta property="og:image" content="./og-banner.png" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand" aria-label="Tolk">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
+          <rect x="20" y="20" width="216" height="60" rx="16" fill="#F0EAE1"/>
+          <rect x="98" y="100" width="60" height="136" rx="16" fill="#F0EAE1"/>
+          <circle cx="206" cy="206" r="28" fill="#F4562F"/>
+        </svg>
+        <span class="brand-word">TOLK</span>
+      </a>
+
+      <div class="status-chip" id="status-chip" role="status" title="RuCore v3 (3.5M) · RuPhrase v3 (42K) · EnCore v1 · RuGuard">
+        <i class="led"></i>
+        <span id="status-text">Загрузка WASM...</span>
+      </div>
+
+      <div class="top-actions">
+        <div class="lang-switch" role="group" aria-label="Язык интерфейса">
+          <button type="button" class="ls-btn active" data-ui-lang="ru">RU</button>
+          <button type="button" class="ls-btn" data-ui-lang="en">EN</button>
+        </div>
+        <a class="nav-btn" href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-btn primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener" data-i18n="dl_win">Windows .exe</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="page">
+    <section class="hero">
+      <h1 data-i18n="hero_h1">Локальная нейро-клавиатура для русского и английского</h1>
+      <p data-i18n="hero_sub">4 INT8-нейросети в Rust WebAssembly · 0 байт на сервер. Начни печатать или выбери сценарий ниже.</p>
+    </section>
+
+    <section class="workbench" aria-label="Интерактивная песочница и рентген нейросети">
+      <div class="instrument">
+        <div class="editor-shell">
+          <div class="editor-meta">
+            <span class="badge-lang" id="lang-badge">RU</span>
+            <span class="editor-keys" data-i18n="ed_keys">Space: фикс · Tab: фраза · Enter: Guard</span>
+            <button type="button" class="icon-btn" id="btn-clear" title="Очистить" aria-label="Очистить">✕</button>
+          </div>
+          <div class="editor-body">
+            <div id="ghost-layer" class="ghost-layer" aria-hidden="true"></div>
+            <textarea id="editor" rows="3" spellcheck="false" autocomplete="off"
+              placeholder="Попробуй: првиет ккак длеа / ghbdtn / надо учится / доброе (+Tab)"></textarea>
+          </div>
+          <div id="hud-pill" class="hud-pill hidden" aria-live="polite">
+            <span id="hud-kind" class="hud-kind">TAB</span>
+            <span id="hud-main" class="hud-main"></span>
+            <span id="hud-sub" class="hud-sub"></span>
+          </div>
+        </div>
+
+        <div class="demo-bar" aria-label="Быстрые сценарии">
+          <div class="chips">
+            <button type="button" class="chip" data-demo="првиет ккак длеа " data-i18n="c_typo">Опечатки</button>
+            <button type="button" class="chip" data-demo="ghbdtn rfr ltkf " data-i18n="c_lay">ghbdtn → привет</button>
+            <button type="button" class="chip" data-demo="надо учится и одеть куртку " data-i18n="c_ctx">Контекст</button>
+            <button type="button" class="chip" data-demo="доброе " data-pause="1" data-i18n="c_tab">Фраза по Tab</button>
+            <button type="button" class="chip" data-demo="мой пин 4921" data-enter="1" data-i18n="c_guard">Enter Guard</button>
+          </div>
+          <button type="button" class="opts-toggle" id="btn-opts" aria-expanded="false" data-i18n="btn_opts">Настройки</button>
+        </div>
+
+        <div id="opts-drawer" class="opts-drawer hidden">
+          <div class="toggles" role="group" aria-label="Параметры движка">
+            <label class="tgl"><input type="checkbox" id="opt-autofix" checked /><span data-i18n="t_fix">Автофикс</span></label>
+            <label class="tgl"><input type="checkbox" id="opt-eyo" checked /><span data-i18n="t_eyo">ё-фикатор</span></label>
+            <label class="tgl"><input type="checkbox" id="opt-grammar" checked /><span data-i18n="t_gram">Грамматика</span></label>
+            <label class="tgl"><input type="checkbox" id="opt-layout" checked /><span data-i18n="t_lay">Раскладка</span></label>
+            <label class="tgl"><input type="checkbox" id="opt-guard" checked /><span>Enter Guard</span></label>
+            <label class="tgl"><input type="checkbox" id="opt-sound" /><span data-i18n="t_snd">Звук</span></label>
+          </div>
+          <div class="extra-demos">
+            <button type="button" class="chip chip-sm" data-demo="он не знае тгде " data-i18n="c_sp">знае тгде → знает где</button>
+            <button type="button" class="chip chip-sm" data-demo="кажддгй женщины " data-i18n="c_rc">кажддгй женщины</button>
+            <button type="button" class="chip chip-sm" data-demo="открой пшерги " data-i18n="c_gh">пшерги → github</button>
+            <button type="button" class="chip chip-sm" data-demo="у меня все хорошо " data-i18n="c_yo">всё vs все</button>
+            <button type="button" class="chip chip-sm" data-demo="see you tomor" data-pause="1" data-i18n="c_en">English AI</button>
+            <button type="button" class="chip chip-sm" id="btn-convert">Ctrl+Shift+L</button>
+          </div>
+        </div>
+
+        <div class="deck-bar">
+          <span class="deck-title" data-i18n="kb_title">Подсветка клавиш (как на OpenRGB)</span>
+          <div class="kb-modes" role="group" aria-label="Режим подсветки">
+            <button type="button" class="km-btn active" data-kb-mode="top3" data-i18n="km_top3">Топ-3</button>
+            <button type="button" class="km-btn" data-kb-mode="heatmap" data-i18n="km_heat">Тепловая карта</button>
+          </div>
+        </div>
+        <div id="keyboard" class="keyboard" role="group" aria-label="Интерактивная 65% RGB-клавиатура"></div>
+
+        <div class="event-bar">
+          <span id="last-event" class="last-event" data-i18n="ev_idle">Готов к вводу · нажми любой сценарий выше</span>
+          <span id="perf-pill" class="mono dim">0.0 ms</span>
+        </div>
+      </div>
+
+      <aside class="xray" aria-label="Живой рентген нейросети">
+        <div class="xray-head">
+          <h2 data-i18n="xr_title">Внутри нейросети</h2>
+          <span class="xr-live" id="xr-entropy">H = 0.00 бит</span>
+        </div>
+
+        <div id="xr-tokens" class="token-strip" aria-label="Активные токены"></div>
+
+        <div class="xr-block">
+          <div class="xr-lbl">
+            <span data-i18n="xr_chars">Следующая буква</span>
+            <span id="xr-char-model" class="mono dim">RuCore v3</span>
+          </div>
+          <div id="xr-char-bars" class="bar-list"></div>
+        </div>
+
+        <div class="xr-block">
+          <div class="xr-lbl">
+            <span data-i18n="xr_words">Следующее слово</span>
+            <span class="mono dim">RuPhrase v3</span>
+          </div>
+          <div id="xr-word-bars" class="bar-list"></div>
+        </div>
+
+        <div class="xr-block">
+          <div class="xr-lbl">
+            <span data-i18n="xr_duel">Последний выбор</span>
+            <span id="xr-duel-kind" class="mono sig">LIVE</span>
+          </div>
+          <div id="xr-duel" class="duel-box"></div>
+        </div>
+
+        <div class="xr-block">
+          <div class="xr-lbl">
+            <span>Enter Guard</span>
+            <span id="xr-guard-val" class="mono">0.00</span>
+          </div>
+          <div class="guard-meter">
+            <div id="xr-guard-fill" class="guard-fill"></div>
+            <div class="guard-thr" title="Threshold"></div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ACT 2: ONE FOCUSED TABBED LAB -->
+    <section class="lab-section" aria-label="Как устроен Tolk">
+      <div class="lab-head">
+        <h2 data-i18n="lab_h2">Как это работает</h2>
+        <div class="lab-tabs" role="tablist" aria-label="Разделы лаборатории">
+          <button type="button" class="lab-tab active" role="tab" aria-selected="true" data-tab="duels" data-i18n="tab_duels">Смысловые дуэли</button>
+          <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="engine" data-i18n="tab_engine">Физика ЙЦУКЕН и движок</button>
+          <button type="button" class="lab-tab" role="tab" aria-selected="false" data-tab="bench" data-i18n="tab_bench">Тесты Windows</button>
+        </div>
+      </div>
+
+      <div id="tab-duels" class="tab-panel active" role="tabpanel">
+        <div class="tab-bar">
+          <p data-i18n="duels_sub">Оба слова есть в словаре. Только контекст нейросети решает, что исправить, а что не трогать.</p>
+          <div class="tab-act">
+            <span id="duels-time" class="mono dim"></span>
+            <button type="button" id="btn-run-duels" class="act-btn" data-i18n="duels_run">Прогнать в WASM</button>
+          </div>
+        </div>
+        <div id="duels-grid" class="duels-grid"></div>
+      </div>
+
+      <div id="tab-engine" class="tab-panel" role="tabpanel" hidden>
+        <div id="pipeline" class="pipeline" role="tablist" aria-label="Этапы Rust-движка">
+          <button type="button" class="pipe-node active" data-stage="input"><b data-i18n="st_in">Ввод</b><small>WH_KEYBOARD_LL</small></button>
+          <button type="button" class="pipe-node" data-stage="layout"><b data-i18n="st_lay">Раскладка</b><small>EN ↔ RU</small></button>
+          <button type="button" class="pipe-node" data-stage="hash"><b data-i18n="st_hash">1.46M FNV-1a</b><small>0.3 мкс</small></button>
+          <button type="button" class="pipe-node" data-stage="physics"><b data-i18n="st_phys">ЙЦУКЕН</b><small>Edit-1 / Edit-2</small></button>
+          <button type="button" class="pipe-node" data-stage="neural"><b data-i18n="st_nn">SwiGLU+RoPE</b><small>INT8 AVX2</small></button>
+          <button type="button" class="pipe-node" data-stage="context"><b data-i18n="st_ctx">Контекст</b><small>-тся / ё / Guard</small></button>
+        </div>
+        <div class="pipe-split">
+          <div id="pipe-detail" class="pipe-detail"></div>
+          <div class="physics-lab">
+            <div class="plab-head">
+              <b data-i18n="phys_h">Матрица соседних клавиш ЙЦУКЕН</b>
+              <span id="phys-readout" class="mono sig">Наведи на клавишу</span>
+            </div>
+            <div id="phys-kb" class="phys-kb"></div>
+            <p class="plab-note" data-i18n="phys_note">Сдвиг рядов [0.0 / 0.35 / 0.85]. Соседи в радиусе r <= 1.38 получают физический приоритет.</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-bench" class="tab-panel" role="tabpanel" hidden>
+        <p class="bench-note" data-i18n="bench_sub">Windows x64 (Ryzen 5 7500F AVX2) · отложенные выборки корпуса · подсказки за 1.2 мс.</p>
+        <div class="bench-split">
+          <div class="bench-bars" id="bench-bars"></div>
+          <div class="table-card">
+            <h3 data-i18n="mod_h3">4 локальные INT8-модели (без Node.js)</h3>
+            <table class="data-table">
+              <thead>
+                <tr><th data-i18n="th_mod">Модель</th><th data-i18n="th_arch">Архитектура</th><th data-i18n="th_sz">Вес</th><th>CPU</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><b>RuCore v3</b></td><td>8L SwiGLU+RoPE · 3.55M</td><td class="mono sig">3.54 MB</td><td class="mono">0.3 ms</td></tr>
+                <tr><td><b>RuPhrase v3</b></td><td>6L SwiGLU+RoPE · 42K + ё</td><td class="mono sig">15.8 MB</td><td class="mono">1.4 ms</td></tr>
+                <tr><td><b>EnCore v1</b></td><td>5L SwiGLU+RoPE · 536K</td><td class="mono sig">545 KB</td><td class="mono">0.5 ms</td></tr>
+                <tr><td><b>RuGuard</b></td><td>524288-dim n-gram INT8</td><td class="mono sig">512 KiB</td><td class="mono">0.08 ms</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="download-band" aria-label="Скачать Tolk для Windows">
+      <div class="dl-copy">
+        <h2 data-i18n="dl_h2">Tolk для всего Windows</h2>
+        <p data-i18n="dl_sub">Работает в Telegram, браузере и любых окнах. Портативный архив с AVX2 DLL, автопаузой в IDE и паролях, OpenRGB SDK. Без Python и Node.js.</p>
+      </div>
+      <div class="dl-actions">
+        <a class="cta-primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener" data-i18n="dl_btn">Скачать для Windows (.zip)</a>
+        <a class="cta-sec" href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener" data-i18n="dl_src">GitHub (MIT)</a>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span><b>TOLK</b> · 100% local RU + EN neural keyboard (Rust AVX2 + WASM)</span>
+      <span>Inspired by <a href="https://huggingface.co/spaces/makes-sense/keyboard" target="_blank" rel="noopener">makes-sense/keyboard</a> · MIT</span>
+    </footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
