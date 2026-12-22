@@ -346,7 +346,7 @@ impl RuEngine {
                     }
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                let (del1_cap, del1_bkt) = (120000usize, 14usize);
+                let (del1_cap, del1_bkt) = (220000usize, 14usize);
                 #[cfg(target_arch = "wasm32")]
                 let (del1_cap, del1_bkt) = (65000usize, 12usize);
                 if idx < del1_cap && chars.len() >= 3 {
@@ -1516,14 +1516,14 @@ impl RuEngine {
             let kb = b.3 * 3.0 + if rfb == 0 { -1.2 } else { (rfb as f32).ln() };
             kb.total_cmp(&ka).then_with(|| a.0.cmp(&b.0))
         });
-        if pool.len() > 10 {
-            let mut extra_omit2: Vec<(String, f32, u32, f32)> = pool[10..].iter()
+        if pool.len() > 12 {
+            let mut extra_omit2: Vec<(String, f32, u32, f32)> = pool[12..].iter()
                 .filter(|(w, _, _, eb)| !w.contains(' ') && (*eb - 0.38).abs() < 0.01 && w.chars().count() == clen + 2)
                 .cloned()
                 .collect();
             extra_omit2.sort_by(|a, b| self.raw_freq(&b.0).cmp(&self.raw_freq(&a.0)));
             extra_omit2.truncate(3);
-            pool.truncate(10);
+            pool.truncate(12);
             pool.extend(extra_omit2);
         }
 

@@ -25,8 +25,8 @@ pub fn build_pending(
     }
     let cands: Vec<(String, f32, f32)> = ranked
         .iter()
-        .filter(|c| c.probability >= 0.015)
-        .take(4)
+        .filter(|c| c.probability >= 0.01)
+        .take(5)
         .map(|c| (c.word.clone(), c.probability, c.core))
         .collect();
     if cands.len() < 2 {
@@ -34,7 +34,7 @@ pub fn build_pending(
     }
     let (shown_word, was_fixed) = match chosen {
         Some((w, _)) => {
-            if cands[0].1 >= 0.98 || cands[1].1 < 0.015 {
+            if cands[0].1 >= 0.99 || cands[1].1 < 0.01 {
                 return None;
             }
             (norm_ru(w), true)
@@ -78,12 +78,14 @@ pub fn recheck_prev(
     let pairs: Vec<String> = amb.cands.iter().map(|(w, _, _)| format!("{} {}", w, cw)).collect();
     let pair_core = eng.core_score_candidates(&amb.prefix_before, &pairs);
 
+    let pro_on = eng.use_pro && eng.phrase_pro.is_some();
     let mut rc = vec![0.0f32; k];
     let mut post = vec![0.0f32; k];
     for i in 0..k {
         let dc = pair_core[i] - amb.cands[i].2;
         let ctx_i = format!("{}{} ", amb.prefix_before, amb.cands[i].0);
         rc[i] = match eng.phrase_score_single_next(&ctx_i, &cw) {
+            Some(dp) if pro_on => 0.55 * dc + 0.65 * dp,
             Some(dp) => 0.70 * dc + 0.38 * dp,
             None => 0.90 * dc,
         };
@@ -108,13 +110,13 @@ pub fn recheck_prev(
         }
         let shown_idx = amb.cands.iter().position(|(w, _, _)| *w == amb.shown_word).unwrap_or(0);
         let rc_gain = rc[bi] - rc[shown_idx];
-        probs[bi] >= 0.80 && margin >= 1.40 && rc_gain >= 1.85
+        probs[bi] >= 0.78 && margin >= 1.25 && rc_gain >= 1.65
     } else {
         let rc_gain = rc[bi] - rc[si];
         if cw_len == 1 {
-            probs[bi] >= 0.82 && margin >= 1.60 && rc_gain >= 1.50
+            probs[bi] >= 0.78 && margin >= 1.35 && rc_gain >= 1.20
         } else {
-            probs[bi] >= 0.80 && margin >= 1.45 && rc_gain >= 0.50
+            probs[bi] >= 0.72 && margin >= 1.05 && rc_gain >= 0.35
         }
     };
 
