@@ -43,7 +43,11 @@ h1{font:800 clamp(24px,4vw,46px)/1.12 Unbounded,sans-serif;margin:0;letter-spaci
 .dot{width:8px;height:8px;border-radius:50%;background:var(--sig);display:inline-block;flex:none}
 .dot.ok{background:var(--ok);box-shadow:0 0 10px rgba(74,222,128,.55)}
 
-canvas{display:block;width:100%;height:min(62vh,560px);min-height:430px;border-radius:20px}
+canvas{display:block;width:100%;height:min(56vh,520px);min-height:430px;border-radius:20px;background:#130e0c;border:1px solid var(--line)}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 0;padding:0;list-style:none}
+.steps li{border-top:3px solid var(--line);padding-top:7px;font-size:14px;color:var(--muted);transition:.3s}
+.steps li.on{border-color:var(--sig);color:var(--ink)}
+.why{margin:6px 0 10px;min-height:1.6em;font-size:16px}
 .input-row{display:flex;gap:10px;align-items:stretch;margin-top:6px;flex-wrap:wrap}
 input{flex:1 1 320px;min-width:0;font:500 19px Unbounded,sans-serif;background:var(--panel);color:var(--ink);
   border:1px solid #4a3c33;border-radius:14px;padding:15px 18px}
@@ -119,6 +123,8 @@ footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;paddin
     </div>
   </div>
 
+  <ol class="steps" id="steps"><li class="on">1. Читает буквы</li><li>2. Проверяет слово</li><li>3. Исправляет</li><li>4. Угадывает дальше</li></ol>
+  <p class="why" id="why">Смотрите: каждая нажатая буква уходит в модель.</p>
   <canvas id="c" aria-hidden="true"></canvas>
 
   <div class="input-row">
@@ -182,7 +188,7 @@ footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;paddin
   </section>
 
   <footer>
-    <span>Буквы, слова и их вероятности считает настоящий движок Tolk на вашем устройстве. Линии и вспышки сети служат иллюстрацией.</span>
+    <span>Буквы, слова и их вероятности считает настоящий движок Tolk на вашем устройстве. Световые нити и анимация служат иллюстрацией.</span>
     <span><a href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">Исходный код</a> · Inspired by <a href="https://huggingface.co/spaces/makes-sense/keyboard" target="_blank" rel="noopener">makes-sense/keyboard</a></span>
   </footer>
 </main>
@@ -191,56 +197,69 @@ import { TolkWasmEngine } from './engine.js';
 const $=id=>document.getElementById(id), cv=$('c'), x=cv.getContext('2d'), inp=$('in'), dot=$('dot');
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KB=['йцукенгшщзхъ','фывапролджэ','ячсмитьбю'], EN="qwertyuiop[]asdfghjkl;'zxcvbnm,.";
-let W=800,H=480,parts=[],sparks=[],nodes=[],keys={},probs=[],word='Tolk.',hot=0;
-
+let W=800,H=560,keys={},probs=[],comets=[],cards=[],cardsAt=0,letters=[],was='',wordAt=0,energy=0,turn=0;
+const ABC='абвгдежзиклмнопрстуфхцчшэюя',ease=t=>1-Math.pow(1-Math.max(0,Math.min(1,t)),3),now=()=>performance.now();
+function phase(i,text){[...$('steps').children].forEach((li,j)=>li.classList.toggle('on',i===j));$('why').textContent=text}
 function layout(){
-  const d=Math.min(devicePixelRatio||1,2);W=cv.clientWidth||800;H=cv.clientHeight||480;
+  const d=Math.min(devicePixelRatio||1,2);W=cv.clientWidth||800;H=cv.clientHeight||560;
   cv.width=W*d;cv.height=H*d;x.setTransform(d,0,0,d,0,0);
-  nodes=[];for(let l=0;l<8;l++)for(let n=0;n<6;n++)nodes.push({l,x:W*(.1+l*.8/7),y:H*(.28+n*.046+(l%2)*.018)});
-  keys={};const s=Math.min(44,(W-24)/12.6);
-  KB.forEach((r,j)=>[...r].forEach((c,i)=>keys[c]={x:W/2+(i-(r.length-1)/2)*s,y:H-s*(2.65-j)-8,s:s-5,f:0}));
-  show(word);
+  keys={};const s=Math.min(46,(W-20)/12.4);
+  KB.forEach((r,j)=>[...r].forEach((c,i)=>keys[c]={x:W/2+(i-(r.length-1)/2)*s,y:H-s*(2.6-j)-10,s:s-5,f:0}));
 }
-function show(t,boom){
-  word=t||'Tolk.';const o=document.createElement('canvas');o.width=Math.max(1,W|0);o.height=Math.max(1,(H*.25)|0);
-  const g=o.getContext('2d');let f=Math.min(112,H*.175);
-  g.font=`800 ${f}px Unbounded,sans-serif`;f=Math.min(f,f*(W-36)/Math.max(1,g.measureText(word).width));
-  g.font=`800 ${f}px Unbounded,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
-  g.fillText(word,W/2,o.height/2);
-  const px=g.getImageData(0,0,o.width,o.height).data,pts=[],step=W<600?3:4;
-  for(let y=0;y<o.height;y+=step)for(let i=0;i<o.width;i+=step)if(px[(y*o.width+i)*4+3]>128)pts.push([i,y+10]);
-  pts.sort(()=>Math.random()-.5);
-  while(parts.length<pts.length)parts.push({x:Math.random()*W,y:H*.45,vx:0,vy:0});
-  parts.length=pts.length;
-  parts.forEach((p,i)=>{p.tx=pts[i][0];p.ty=pts[i][1];if(boom){p.vx=(Math.random()-.5)*42;p.vy=Math.random()*28}});
+function show(t,fixedFrom){was=fixedFrom||'';letters=[...(t||'Tolk')];wordAt=now()}
+function deal(list,win){cards=list.slice(0,W<600?2:3).map(([w,p])=>({w,p,win:w===win}));cardsAt=now()}
+function fire(ch){
+  const k=keys[ch]||keys[[...KB.join('')][EN.indexOf(ch)]];
+  if(!k)return;k.f=1;energy=1;
+  if(!calm)comets.push({k,t:0,bend:(Math.random()-.5)*W*.5});
 }
-function fire(ch,n=14){
-  const i=EN.indexOf(ch),k=keys[ch]||keys[[...KB.join('')][i]];
-  if(!k)return;k.f=1;hot=1;
-  for(let j=0;j<n;j++)sparks.push({path:[k,...Array.from({length:8},(_,l)=>nodes[l*6+(Math.random()*6|0)]),{x:W/2,y:H*.14}],t:-j*.12});
-}
+function bez(a,b,c,d,t){const u=1-t;return u*u*u*a+3*u*u*t*b+3*u*t*t*c+t*t*t*d}
+function box(l,t,w,h,r,fill,stroke){x.beginPath();x.roundRect(l,t,w,h,r);x.fillStyle=fill;x.fill();if(stroke){x.strokeStyle=stroke;x.lineWidth=1.5;x.stroke()}}
 function draw(time){
-  x.globalCompositeOperation='source-over';x.fillStyle='rgba(15,11,9,.36)';x.fillRect(0,0,W,H);
-  x.globalCompositeOperation='lighter';hot*=.96;
-  x.lineWidth=1;x.strokeStyle=`rgba(244,86,47,${.04+hot*.075})`;x.beginPath();
-  for(const a of nodes)for(const b of nodes)if(b.l===a.l+1){x.moveTo(a.x,a.y);x.lineTo(b.x,b.y)}x.stroke();
-  nodes.forEach((n,i)=>{x.fillStyle=`rgba(255,150,110,${.26+.5*hot*Math.abs(Math.sin(time/300+i))})`;x.beginPath();x.arc(n.x,n.y,3,0,7);x.fill()});
-  sparks=sparks.filter(s=>s.t<s.path.length-1);
-  x.fillStyle='#ff8a4c';
-  for(const s of sparks){s.t+=.11;if(s.t<0)continue;const i=Math.min(s.t|0,s.path.length-2),f=s.t-i,a=s.path[i],b=s.path[i+1];
-    x.beginPath();x.arc(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f,2.5,0,7);x.fill()}
-  for(const p of parts){
-    if(calm){p.x=p.tx;p.y=p.ty}else{p.vx=(p.vx+(p.tx-p.x)*.025)*.84;p.vy=(p.vy+(p.ty-p.y)*.025)*.84;p.x+=p.vx;p.y+=p.vy}
-    const v=Math.min(1,Math.hypot(p.vx,p.vy)/9);
-    x.fillStyle=`rgb(${240+15*v},${234-140*v},${225-180*v})`;x.fillRect(p.x,p.y,2.4,2.4)}
-  x.textAlign='center';x.textBaseline='middle';
-  probs.forEach(([c,p],i)=>{const a=(i-(probs.length-1)/2)*Math.min(86,W/8),r=11+Math.sqrt(p)*24,y=H*.60+Math.sin(time/600+i)*4;
-    x.fillStyle=`rgba(244,86,47,${.18+p*.72})`;x.beginPath();x.arc(W/2+a,y,r,0,7);x.fill();
-    x.fillStyle='#fff';x.font=`800 ${r*.84}px Unbounded,sans-serif`;x.fillText(c===' '?'␣':c,W/2+a,y)});
-  x.globalCompositeOperation='source-over';
+  if(!keys['й'])return requestAnimationFrame(draw);
+  const T=now(),wy=H*.185,top=keys['й'].y-keys['й'].s/2-28,t=calm?0:time/1000;
+  x.clearRect(0,0,W,H);energy*=.975;
+  const g=x.createRadialGradient(W/2,wy,0,W/2,wy,W*.5);
+  g.addColorStop(0,`rgba(244,86,47,${.16+energy*.14})`);g.addColorStop(1,'rgba(244,86,47,0)');
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.globalCompositeOperation='lighter';x.lineWidth=1.2;
+  for(let i=0;i<34;i++){const u=i/33,a=Math.sin(t*.7+i*.37),b=Math.cos(t*.5+i*.23);
+    x.strokeStyle=`hsla(${8+u*34},92%,60%,${.07+energy*.13})`;x.beginPath();x.moveTo(W*(.08+u*.84),top);
+    x.bezierCurveTo(W*(u+a*.22),H*.55,W*(1-u+b*.22),H*.4,W/2+(u-.5)*W*.45,wy+48);x.stroke()}
+  comets=comets.filter(c=>c.t<1);
+  for(const c of comets){c.t+=.035;
+    for(let i=0;i<14;i++){const q=c.t-i*.014;if(q<0)break;
+      x.fillStyle=`rgba(255,${190-i*8},120,${(1-i/14)*.8})`;x.beginPath();
+      x.arc(bez(c.k.x,c.k.x+c.bend,W/2-c.bend,W/2,q),bez(c.k.y,H*.55,H*.42,wy+44,q),4-i*.22,0,7);x.fill()}}
+  x.globalCompositeOperation='source-over';x.textAlign='center';x.textBaseline='middle';
+
+  let f=Math.min(82,W*.13);x.font=`800 ${f}px Unbounded,sans-serif`;
+  f*=Math.min(1,(W-32)/Math.max(1,x.measureText(letters.join('')).width));x.font=`800 ${f}px Unbounded,sans-serif`;
+  let px=W/2-x.measureText(letters.join('')).width/2;x.textAlign='left';
+  letters.forEach((ch,i)=>{const age=T-wordAt-i*70,w=x.measureText(ch).width,changed=was&&was[i]!==ch;
+    const rolling=was&&!calm&&age<360;
+    const out=rolling&&ch!==' '?(age<0?was[i]||'':ABC[(T/55+i*7|0)%ABC.length]):ch;
+    x.shadowColor=changed?'#4ade80':'#f4562f';x.shadowBlur=changed?26:14;
+    x.fillStyle=changed&&!rolling?'#86efac':'#fff6ee';x.fillText(out,px,wy);px+=w});
+  x.shadowBlur=0;x.textAlign='center';
+
+  const n=cards.length,cw=Math.min(210,(W-24-(n-1)*10)/Math.max(1,n)),cy=Math.min(H*.36,top-92);
+  cards.forEach((c,i)=>{const a=calm?1:ease((T-cardsAt-i*130)/450),l=W/2-(n*cw+(n-1)*10)/2+i*(cw+10),y=cy+(1-a)*40;
+    x.globalAlpha=a;if(c.win){x.shadowColor='#4ade80';x.shadowBlur=24}
+    box(l,y,cw,72,14,c.win?'#14251a':'#211915',c.win?'#4ade80':'#4a3c33');x.shadowBlur=0;
+    x.fillStyle='#fff6ee';x.font=`600 ${Math.min(20,cw/Math.max(6,c.w.length)*1.5)}px 'Golos Text',sans-serif`;
+    x.fillText(c.w,l+cw/2,y+25);
+    if(c.p!=null){box(l+14,y+53,cw-28,6,3,'#3a2d26');box(l+14,y+53,Math.max(4,(cw-28)*c.p*a),6,3,c.win?'#4ade80':'#f4562f');
+      x.fillStyle='#c4b7ab';x.font=`500 11px 'Golos Text',sans-serif`;x.fillText(Math.round(c.p*100)+'%',l+cw/2,y+44)}
+    x.globalAlpha=1});
+
+  x.fillStyle='#a99c91';x.font=`500 12.5px 'Golos Text',sans-serif`;x.fillText('Чем ярче клавиша, тем сильнее ИИ ждёт эту букву',W/2,top+14);
   for(const [c,k] of Object.entries(keys)){k.f*=.92;
-    x.fillStyle=`rgb(${38+206*k.f},${29+57*k.f},${25+22*k.f})`;x.beginPath();x.roundRect(k.x-k.s/2,k.y-k.s/2,k.s,k.s,7);x.fill();
-    x.fillStyle='#f0eae1';x.font=`600 ${k.s*.44}px 'Golos Text',sans-serif`;x.fillText(c,k.x,k.y)}
+    const p=(probs.find(q=>q[0]===c)||[0,0])[1],h=p?.25+.75*Math.sqrt(p):0;k.h=(k.h||0)+(h-(k.h||0))*.12;
+    const m=Math.max(k.h,k.f);
+    if(m>.1){x.shadowColor='#ff724c';x.shadowBlur=22*m}
+    box(k.x-k.s/2,k.y-k.s/2-k.f*4,k.s,k.s,8,`rgb(${38+206*m},${29+66*m},${25+28*m})`);x.shadowBlur=0;
+    x.fillStyle='#fff6ee';x.font=`600 ${k.s*.44}px 'Golos Text',sans-serif`;x.fillText(c,k.x,k.y-k.f*4)}
   requestAnimationFrame(draw);
 }
 function bars(el,list,emptyMsg){
@@ -254,31 +273,47 @@ function step(){
   if(!eng.ready)return;
   const v=inp.value,ch=v.slice(-1).toLowerCase(),head=v.trimEnd();
   const last=head.split(' ').pop()||'',before=head.slice(0,head.length-last.length);
+  const me=++turn,done=v.endsWith(' ')&&!!last;
   if(ch&&ch!==' ')fire(ch);
-  sug='';
-  if(v.endsWith(' ')&&last){
+  sug='';let fixed='';
+  if(done){
     const lay=/^[a-z\[\];',.]+$/i.test(last)&&eng.checkLayoutEnToRu(last);
     const insp=!lay&&eng.inspectFix(before,last);
     const fix=lay||eng.ruFindFix(before,last);
-    if(insp?.cands?.length)bars($('cand'),insp.cands.map(c=>[c.w,c.prob]));
+    let list=(insp&&insp.cands||[]).map(c=>[c.w,c.prob]);
     if(fix&&fix.newWord!==last){
-      inp.value=before+fix.newWord+' ';
-      if(!insp?.cands?.length)bars($('cand'),[[fix.newWord,(fix.conf||99)/100]]);
-      show(last);setTimeout(()=>{show(fix.newWord,!calm);for(const c of fix.newWord)fire(c,3)},520);
-    }else show(last);
-  }else if(v)show(v.split(' ').pop());
+      fixed=fix.newWord;inp.value=before+fixed+' ';
+      if(!list.some(c=>c[0]===fixed))list.unshift([fixed,fix.conf?fix.conf/100:null]);
+      list.sort((p,q)=>(q[0]===fixed)-(p[0]===fixed));
+    }
+    if(list.length)bars($('cand'),list.map(([w,p])=>[w,p||0]));
+    else $('cand').innerHTML='<p class="muted">Опечаток не найдено — слово написано верно.</p>';
+    show(last);deal(list,'');
+    phase(1,lay?`«${last}» похоже на русское слово в английской раскладке.`:`Слово «${last}» закончено. Ищу опечатки и сравниваю варианты.`);
+  }else{
+    show(v?v.split(' ').pop():'');
+    phase(0,'Читает каждую букву и подсвечивает клавиши, которые ждёт следующими.');
+  }
   const n=eng.inspectNext(inp.value,'ru');
-  probs=n?.chars.slice(0,W<600?5:7)||[];
-  bars($('next'),n?.words||[],'Продолжайте ввод…');
-  if(inp.value.endsWith(' ')){const s=eng.complete(inp.value,'','ru');
-    if(s?.offering){sug=s.suggestion;$('st').textContent=`Tolk предлагает «${sug}» — нажмите Tab`}}
+  probs=n?.chars.slice(0,7)||[];
+  const words=n?.words||[];
+  bars($('next'),words,'Продолжайте ввод…');
+  if(!done){deal(words,'');return}
+  if(inp.value.endsWith(' ')){const r=eng.complete(inp.value,'','ru');if(r?.offering)sug=r.suggestion}
+  const offer=sug,isValid=!fixed&&eng.ruIsValid(last);
+  setTimeout(()=>{if(me!==turn)return;
+    if(fixed){show(fixed,last);cards.forEach(c=>c.win=c.w===fixed);energy=1;phase(2,`Исправила «${last}» на «${fixed}».`)}
+    else phase(2,isValid?`Слово «${last}» написано верно.`:`Замену не нашла, оставляю «${last}».`)},1200);
+  setTimeout(()=>{if(me!==turn)return;
+    deal(offer?[[offer,null]]:words,offer);
+    phase(3,offer?`Предлагает «${offer}». Нажмите Tab, чтобы принять.`:'Прикидывает, какое слово может быть следующим.')},2900);
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function playLine(line,me){
-  inp.value='';
-  for(const c of line){if(me!==run)return;inp.value+=c;step();await wait(200)}
-  await wait(1650);if(me!==run)return;
-  if(line==='доброе '&&sug){inp.value+=sug;show(sug,!calm);for(const c of sug)fire(c,4);await wait(1800)}
+  inp.value='';probs=[];
+  for(const c of line){if(me!==run)return;inp.value+=c;step();await wait(260)}
+  await wait(4600);if(me!==run)return;
+  if(line==='доброе '&&sug){const w=sug;turn++;inp.value+=w;show(w);for(const c of w){fire(c);await wait(120)}await wait(1800)}
 }
 async function demo(){
   const me=++run;
@@ -292,7 +327,7 @@ document.querySelectorAll('[data-try]').forEach(btn=>btn.onclick=async()=>{
   if(!eng.ready)return;const me=++run;inp.focus();await playLine(btn.dataset.try,me);
 });
 inp.oninput=()=>{run++;$('st').textContent='Всё считается локально в вашем браузере (0 байт в сеть)';step()};
-inp.onkeydown=e=>{if(e.key==='Tab'&&sug&&!e.shiftKey){e.preventDefault();run++;inp.value+=sug+' ';show(sug,true);sug='';step()}};
+inp.onkeydown=e=>{if(e.key==='Tab'&&sug&&!e.shiftKey){e.preventDefault();run++;inp.value+=sug+' ';sug='';step()}};
 $('auto').onclick=()=>eng.ready&&demo();
 addEventListener('resize',layout);
 await document.fonts.load('800 40px Unbounded','Tolk привет').catch(()=>{});
