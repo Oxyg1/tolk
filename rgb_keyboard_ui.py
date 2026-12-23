@@ -1,75 +1,108 @@
-"""Live Virtual RGB Mechanical Keyboard Canvas for Settings UI.
-Mirrors the exact live LED colors pushed to OpenRGB SDK (top-3 AI predicted keys,
-Tab suggestion glow, Enter Guard crimson pulse, Space autofix flash)."""
+"""Sculpted Matte 65% Virtual RGB Mechanical Keyboard for Tolk Settings UI.
+Zero glow, 2x supersampled rounded keycaps with subtle anodized bevel and smooth color damping.
+"""
 import tkinter as tk
+from PIL import Image, ImageDraw, ImageTk
 
-GROUND = '#17110e'
-CARD = '#211915'
-KEY_BG = '#241c18'
-KEY_EDGE = '#3d312b'
-INK = '#efe9e0'
-SOFT = '#a69b91'
+BG_PLATE = '#14100E'
+KEY_TOP = (38, 31, 27)
+KEY_EDGE = (58, 48, 42)
+SKIRT = '#0A0807'
+INK = '#F2EDE6'
+INK_DARK = '#120F0D'
+SOFT = '#8F8378'
 
-# Compact 65% layout: list of rows of (key_id, en_label, ru_label, width_u)
 KB_ROWS = [
-    [('TAB', 'Tab', '', 1.5), ('Q', 'Q', 'Й', 1), ('W', 'W', 'Ц', 1), ('E', 'E', 'У', 1),
+    [('TAB', 'Tab', '', 2.0), ('Q', 'Q', 'Й', 1), ('W', 'W', 'Ц', 1), ('E', 'E', 'У', 1),
      ('R', 'R', 'К', 1), ('T', 'T', 'Е', 1), ('Y', 'Y', 'Н', 1), ('U', 'U', 'Г', 1),
      ('I', 'I', 'Ш', 1), ('O', 'O', 'Щ', 1), ('P', 'P', 'З', 1), ('[', '[', 'Х', 1), (']', ']', 'Ъ', 1)],
-    [('CAPS', 'Caps', '', 1.75), ('A', 'A', 'Ф', 1), ('S', 'S', 'Ы', 1), ('D', 'D', 'В', 1),
+    [('CAPS', 'Caps', '', 1.5), ('A', 'A', 'Ф', 1), ('S', 'S', 'Ы', 1), ('D', 'D', 'В', 1),
      ('F', 'F', 'А', 1), ('G', 'G', 'П', 1), ('H', 'H', 'Р', 1), ('J', 'J', 'О', 1),
-     ('K', 'K', 'Л', 1), ('L', 'L', 'Д', 1), (';', ';', 'Ж', 1), ("'", "'", 'Э', 1), ('ENTER', 'Enter', '', 1.75)],
-    [('LSH', 'Shift', '', 2.25), ('Z', 'Z', 'Я', 1), ('X', 'X', 'Ч', 1), ('C', 'C', 'С', 1),
+     ('K', 'K', 'Л', 1), ('L', 'L', 'Д', 1), (';', ';', 'Ж', 1), ("'", "'", 'Э', 1), ('ENTER', 'Enter', '', 1.5)],
+    [('LSH', 'Shift', '', 2.0), ('Z', 'Z', 'Я', 1), ('X', 'X', 'Ч', 1), ('C', 'C', 'С', 1),
      ('V', 'V', 'М', 1), ('B', 'B', 'И', 1), ('N', 'N', 'Т', 1), ('M', 'M', 'Ь', 1),
-     (',', ',', 'Б', 1), ('.', '.', 'Ю', 1), ('/', '/', '.', 1), ('RSH', 'Shift', '', 2.25)],
-    [('CTRL', 'Ctrl', '', 1.5), ('WIN', 'Win', '', 1.25), ('ALT', 'Alt', '', 1.25),
-     ('SPACE', 'Space', 'Пробел', 6.5), ('RALT', 'Alt', '', 1.25), ('FN', 'Fn', '', 1.25), ('RCTRL', 'Ctrl', '', 1.5)],
+     (',', ',', 'Б', 1), ('.', '.', 'Ю', 1), ('/', '/', '.', 1), ('RSH', 'Shift', '', 2.0)],
+    [('CTRL', 'Ctrl', '', 1.25), ('WIN', 'Win', '', 1.25), ('ALT', 'Alt', '', 1.25),
+     ('SPACE', 'Space', 'Пробел', 6.5), ('RALT', 'Alt', '', 1.25), ('FN', 'Fn', '', 1.25), ('RCTRL', 'Ctrl', '', 1.25)],
 ]
 
 
-def _hex(rgb: tuple[int, int, int]) -> str:
-    return f'#{max(0, min(255, rgb[0])):02x}{max(0, min(255, rgb[1])):02x}{max(0, min(255, rgb[2])):02x}'
+def _cap_photo(master, w: int, h: int, fill_rgb: tuple[int, int, int], edge_rgb: tuple[int, int, int], cache: dict):
+    qfill = (fill_rgb[0] & 0xFC, fill_rgb[1] & 0xFC, fill_rgb[2] & 0xFC)
+    key = (w, h, qfill)
+    if key in cache:
+        return cache[key]
+    s = 2
+    im = Image.new('RGBA', (w * s, (h + 3) * s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = 7 * s
+    # Recessed matte skirt shadow (physical key depth, zero blur)
+    d.rounded_rectangle([0, 2 * s, w * s - 1, (h + 2) * s - 1], r, fill=SKIRT)
+    # Matte anodized cap face
+    d.rounded_rectangle([0, 0, w * s - 1, h * s - 1], r, fill=qfill + (255,), outline=edge_rgb + (255,), width=s)
+    # Crisp 1px top chamfer highlight
+    hi = (min(255, qfill[0] + 24), min(255, qfill[1] + 22), min(255, qfill[2] + 20), 190)
+    d.line([(r, s), (w * s - r, s)], fill=hi, width=s)
+    photo = ImageTk.PhotoImage(im.resize((w, h + 3), Image.Resampling.LANCZOS), master=master)
+    if len(cache) > 480:
+        cache.clear()
+    cache[key] = photo
+    return photo
 
 
 class VirtualRGBKeyboard(tk.Canvas):
-    def __init__(self, parent, width: int = 532, height: int = 166):
-        super().__init__(parent, width=width, height=height, bg='#120d0b', highlightthickness=1, highlightbackground='#382c26')
-        self._rects: dict[str, tuple[int, int, int, int]] = {}
-        self._badges: dict[str, int] = {}
+    def __init__(self, parent, width: int = 704, height: int = 212):
+        super().__init__(parent, width=width, height=height, bg=BG_PLATE, highlightthickness=0)
+        self._cw, self._ch = width, height
+        self._cache: dict = {}
+        self._keys: dict[str, dict] = {}
         self._build_keys()
 
     def _build_keys(self) -> None:
-        u = 36
-        gap = 3
-        y = 10
+        u = 45
+        gap = 4
+        kh = 43
+        y = 12
         for row in KB_ROWS:
-            total_w = sum(w * u for *_, w in row) + gap * (len(row) - 1)
-            x = (532 - total_w) / 2.0
+            total_w = sum(round(w * u) for *_, w in row) + gap * (len(row) - 1)
+            x = round((self._cw - total_w) / 2.0)
             for kid, en, ru, wu in row:
-                kw = wu * u
-                kh = 34
-                r_id = self.create_rectangle(x, y, x + kw, y + kh, fill=KEY_BG, outline=KEY_EDGE, width=1)
-                t_en = self.create_text(x + 6, y + 8, text=en, fill=SOFT, font=('Segoe UI', 7, 'bold'), anchor='nw')
-                t_ru = self.create_text(x + kw - 6, y + kh - 6, text=ru, fill=INK, font=('Segoe UI', 8, 'bold'), anchor='se') if ru else 0
-                t_bg = self.create_text(x + kw / 2, y + kh / 2 + 1, text='', fill='#ffffff', font=('Consolas', 7, 'bold'))
-                self._rects[kid] = (r_id, t_en, t_ru, t_bg)
+                kw = round(wu * u)
+                ph = _cap_photo(self, kw, kh, KEY_TOP, KEY_EDGE, self._cache)
+                img_id = self.create_image(x, y, image=ph, anchor='nw')
+                if ru:
+                    t_ru = self.create_text(x + kw * 0.48, y + kh * 0.44, text=ru, fill=INK, font=('Segoe UI Semibold', -14))
+                    t_en = self.create_text(x + kw - 6, y + kh - 6, text=en, fill=SOFT, font=('Cascadia Mono', -9), anchor='se')
+                else:
+                    t_ru = 0
+                    t_en = self.create_text(x + kw / 2, y + kh / 2, text=en, fill=SOFT, font=('Segoe UI Semibold', -11))
+                t_bg = self.create_text(x + kw / 2, y + kh - 8, text='', fill=INK_DARK, font=('Cascadia Mono', -9, 'bold'))
+                self._keys[kid] = {
+                    'kw': kw, 'kh': kh, 'img': img_id, 'en': t_en, 'ru': t_ru, 'bg': t_bg,
+                    'cur': list(KEY_TOP), 'last': KEY_TOP,
+                }
                 x += kw + gap
-            y += 37
+            y += kh + gap + 2
 
     def update_colors(self, colors: dict[str, tuple[int, int, int]], labels: dict[str, str]) -> None:
-        for kid, (r_id, t_en, t_ru, t_bg) in self._rects.items():
-            rgb = colors.get(kid)
-            if rgb:
-                col = _hex(rgb)
-                edge = _hex((min(255, rgb[0] + 60), min(255, rgb[1] + 60), min(255, rgb[2] + 60)))
-                self.itemconfigure(r_id, fill=col, outline=edge, width=2)
-                self.itemconfigure(t_en, fill='#ffffff')
-                if t_ru:
-                    self.itemconfigure(t_ru, fill='#ffffff')
-                lbl = labels.get(kid, '')
-                self.itemconfigure(t_bg, text=lbl if kid in ('TAB', 'ENTER', 'SPACE') else '')
-            else:
-                self.itemconfigure(r_id, fill=KEY_BG, outline=KEY_EDGE, width=1)
-                self.itemconfigure(t_en, fill=SOFT)
-                if t_ru:
-                    self.itemconfigure(t_ru, fill=INK)
-                self.itemconfigure(t_bg, text='')
+        for kid, st in self._keys.items():
+            tgt = colors.get(kid) or KEY_TOP
+            cur = st['cur']
+            cur[0] += (tgt[0] - cur[0]) * 0.28
+            cur[1] += (tgt[1] - cur[1]) * 0.28
+            cur[2] += (tgt[2] - cur[2]) * 0.28
+            rgb = (int(round(cur[0])), int(round(cur[1])), int(round(cur[2])))
+            lit = kid in colors and (rgb[0] + rgb[1] + rgb[2]) > 140
+            if (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC) != st['last']:
+                st['last'] = (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC)
+                edge = (min(255, rgb[0] + 42), min(255, rgb[1] + 38), min(255, rgb[2] + 34)) if lit else KEY_EDGE
+                ph = _cap_photo(self, st['kw'], st['kh'], rgb, edge, self._cache)
+                self.itemconfigure(st['img'], image=ph)
+            luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+            fg = INK_DARK if luma > 135 else (INK if lit else INK)
+            sub_fg = '#261C17' if luma > 135 else (INK if lit else SOFT)
+            self.itemconfigure(st['en'], fill=sub_fg if st['ru'] else (INK_DARK if luma > 135 else (INK if lit else SOFT)))
+            if st['ru']:
+                self.itemconfigure(st['ru'], fill=fg)
+            lbl = labels.get(kid, '') if kid in ('TAB', 'ENTER', 'SPACE') else ''
+            self.itemconfigure(st['bg'], text=lbl, fill=INK_DARK if luma > 135 else INK)
