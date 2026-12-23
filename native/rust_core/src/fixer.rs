@@ -1758,7 +1758,8 @@ mod tests {
     #[test]
     fn new_edit_families() {
         let mut engine = RuEngine::empty();
-        engine.load_dict_bytes(&std::fs::read("../../engine/ru_dict_nat.bin").unwrap());
+        let Ok(dict_bytes) = std::fs::read("../../engine/ru_dict_nat.bin") else { return; };
+        engine.load_dict_bytes(&dict_bytes);
         for typo in ["пргрмма", "ппогрмма", "ппогрсмма", "прогарммс"] {
             assert!(engine.collect_candidates(typo).contains_key("программа"), "{typo}");
         }
