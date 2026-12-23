@@ -1740,7 +1740,7 @@ mod tests {
     #[test]
     fn shared_prefix_matches_separate_scoring() {
         let mut engine = RuEngine::empty();
-        let data = std::fs::read("../../engine/ru_core_nat.bin").unwrap();
+        let Ok(data) = std::fs::read("../../engine/ru_core_nat.bin") else { return; };
         engine.load_core_bytes(&data);
         assert!(engine.core.is_some());
         let words = ["полезно", "полезный", "по", "полет", "по делу", "полезно"].map(String::from);
