@@ -94,7 +94,14 @@ class NativeRussianEngine:
         self._prev_word_fix: tuple[str, str] | None = None
         self._session_ignored: set[str] = set()
         self.engine_dir = engine_dir
-        self.pro_path = engine_dir / 'ru_phrase_pro.bin'
+        pro_candidates = [
+            engine_dir / 'ru_phrase_pro.bin',
+            engine_dir.parent.parent / 'engine' / 'ru_phrase_pro.bin',
+            engine_dir.parent.parent / 'ru_phrase_pro.bin',
+        ]
+        if user_path is not None:
+            pro_candidates.append(user_path.parent / 'ru_phrase_pro.bin')
+        self.pro_path = next((p for p in pro_candidates if p.exists()), pro_candidates[0])
         self.pro_available = self.pro_path.exists()
         self.pro_size_mb = (self.pro_path.stat().st_size / 1048576.0) if self.pro_available else 0.0
         self.pro_loaded = False
@@ -561,6 +568,29 @@ class NativeRussianEngine:
         return {'offering': False, 'suggestion': '', 'ctx': w, 'next': self.last_top_next}
 
     @_serialized
+    def predict_next_keys(self) -> list[tuple[str, int]]:
+        """Fast read-only top-3 next-key prediction for live RGB (does not touch offering/HUD)."""
+        if not self.line.strip():
+            return []
+        w = self._current_word()
+        n = self._dll.ms_complete(self._ptr, self.line.encode('utf-8'), w.encode('utf-8'), self._buf, 256)
+        if n > 0:
+            parts = self._buf.value.decode('utf-8', errors='ignore').split('|')
+            if len(parts) >= 4 and parts[3]:
+                top3 = []
+                for item in parts[3].split(','):
+                    if ':' in item:
+                        ch, pc = item.split(':', 1)
+                        try:
+                            top3.append((ch, int(pc)))
+                        except ValueError:
+                            pass
+                if top3:
+                    self.last_top_next = top3
+                    return top3
+        return []
+
+    @_serialized
     def on_tab(self) -> dict:
         if self.offering and self.suggestion:
             accepted = self.suggestion
@@ -705,6 +735,31 @@ class NativeEnglishEngine:
         self.offering = False
         self.suggestion = ''
         return {'offering': False, 'suggestion': '', 'ctx': w, 'next': self.last_top_next}
+
+    @_serialized
+    def predict_next_keys(self) -> list[tuple[str, int]]:
+        """Fast read-only top-3 next-key prediction for live RGB (does not touch offering/HUD)."""
+        if not self.line.strip():
+            return []
+        w = self._current_word()
+        n = self._ru._dll.ms_en_complete(
+            self._ru._ptr, self.line.encode('utf-8'), w.encode('utf-8'), self._buf, 256
+        )
+        if n > 0:
+            parts = self._buf.value.decode('utf-8', errors='ignore').split('|')
+            if len(parts) >= 4 and parts[3]:
+                top3 = []
+                for it in parts[3].split(','):
+                    if ':' in it:
+                        ch, pc = it.split(':', 1)
+                        try:
+                            top3.append((ch, int(pc)))
+                        except ValueError:
+                            pass
+                if top3:
+                    self.last_top_next = top3
+                    return top3
+        return []
 
     @_serialized
     def on_tab(self) -> dict:

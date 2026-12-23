@@ -53,9 +53,10 @@ Every feature (neural autofix, layout switching, Tab phrases, Enter Guard, OpenR
 
 ## Install on Windows 10/11 (x64, AVX2+)
 
-### Option 1: Portable ZIP (Recommended — No Admin Required)
-Download `Tolk-Windows-x64.zip` from [GitHub Releases](https://github.com/Oxyg1/tolk/releases/latest), unzip, and run `Tolk\Tolk.exe`.
-Optional **Tolk Pro** BPE pack (`Tolk-Pro-Model-v5.zip`): drop `ru_phrase_pro.bin` into `Tolk\engine\` and enable **Модель Pro** in Settings.
+### Option 1: 1-Click Windows Installer (Recommended — No Admin Required)
+Open [GitHub Releases](https://github.com/Oxyg1/tolk/releases/latest), download **`Tolk-Setup-v1.1.0-x64.exe`**, and double-click it. It installs to `%LOCALAPPDATA%\Tolk` in ~1 second, creates Start Menu & Desktop shortcuts, and launches Tolk immediately.
+Prefer no install? Grab `Tolk-Windows-x64-Portable.zip` and run `Tolk\Tolk.exe`.
+Optional **Tolk Pro v5** pack (`Tolk-Pro-Model-v5.zip`, `16.4 MB`): drop `ru_phrase_pro.bin` into Tolk's Settings folder (`Папка настроек`) or next to `Tolk.exe` and enable **Модель Pro**.
 
 ### Option 2: WinGet / Scoop Manifests
 Ready-to-submit manifests live in [`packaging/winget/Oxyg1.Tolk.yaml`](packaging/winget/Oxyg1.Tolk.yaml) and [`packaging/scoop/tolk.json`](packaging/scoop/tolk.json).

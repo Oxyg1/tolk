@@ -211,10 +211,10 @@ class SettingsWindow:
         self.button(732, 620, 220, 'Очистить личную память', self._clear)
 
     def _p_rgb(self):
-        self.tile(228, 86, 724, 'rgb_enabled', 'RGB-подсветка клавиатуры', 'нужен запущенный OpenRGB')
+        self.tile(228, 86, 724, 'rgb_enabled', 'RGB-подсветка клавиатуры', 'AJAZZ AK980 (USB / 2.4G напрямую) или OpenRGB')
         self.box(228, 182, 724, 240, 28)
         self.c.create_window(590, 302, window=self._kb)
-        self._status = self.text(228, 440, '', 13, SOFT)
+        self._status = self.text(228, 440, '', 13, SOFT, width=720)
         self.button(228, 474, 160, 'Проверить цвета', self._demo, True)
         self.button(398, 474, 160, 'Подключить',
                     lambda: threading.Thread(target=self.app.rgb.connect_once, daemon=True).start())

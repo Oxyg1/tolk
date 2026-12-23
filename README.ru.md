@@ -53,8 +53,9 @@ New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Prog
 
 ## Установка на Windows 10/11 (x64, AVX2+)
 
-- **Portable `.zip` (рекомендуется, без прав админа):** скачайте `Tolk-Windows-x64.zip` из [GitHub Releases](https://github.com/Oxyg1/tolk/releases/latest), распакуйте и запустите `Tolk\Tolk.exe`.
-- **Отдельный пакет Tolk Pro (`Tolk-Pro-Model-v5.zip`):** положите `ru_phrase_pro.bin` в `Tolk\engine\` и включите переключатель **Модель Pro** в настройках.
+- **В 1 клик (рекомендуется, без прав админа):** зайдите в [GitHub Releases](https://github.com/Oxyg1/tolk/releases/latest), скачайте и запустите **`Tolk-Setup-v1.1.0-x64.exe`** — установится за ~1 секунду в `%LOCALAPPDATA%\Tolk`, создаст ярлык и сразу запустит Tolk.
+- **Portable `.zip` (без установки):** скачайте `Tolk-Windows-x64-Portable.zip`, распакуйте и запустите `Tolk\Tolk.exe`.
+- **Отдельный пакет Tolk Pro v5 (`Tolk-Pro-Model-v5.zip`, `16.4 МБ`):** положите `ru_phrase_pro.bin` в «Папку настроек» (`%APPDATA%\Tolk`) или рядом с `Tolk.exe` и включите **Модель Pro**.
 - **Манифесты WinGet и Scoop:** [`packaging/winget/Oxyg1.Tolk.yaml`](packaging/winget/Oxyg1.Tolk.yaml) и [`packaging/scoop/tolk.json`](packaging/scoop/tolk.json).
 - **Сборка из исходников:** `python build_release.py` (чексуммы в `SHA256SUMS.txt`).
 

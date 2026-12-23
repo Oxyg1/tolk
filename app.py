@@ -186,6 +186,8 @@ class MakesSenseApp:
         self._revert_counts: dict[str, int] = {}
         self._pending_learn: tuple[float, str] | None = None
         self._recent_fix_times: dict[str, list[float]] = {}
+        self._rgb_pred_ev = threading.Event()
+        self._rgb_pred_seq = 0
 
     def _record(self, msg: str) -> None:
         log(msg)
@@ -201,6 +203,7 @@ class MakesSenseApp:
             self.en.hold_sec = float(val)
         elif key == 'rgb_enabled':
             self.rgb.enabled = bool(val)
+            self.rgb._wake_ev.set()
         elif key == 'tone_guard':
             self.ru.tone_guard_enabled = bool(val)
         elif key == 'personal_memory':
@@ -287,6 +290,7 @@ class MakesSenseApp:
         self._dirty_word = dirty_word
         self.en.reset()
         self.ru.reset()
+        self.rgb.clear()
         self.hud.hide()
 
     def _toggle(self, key: str, label: str) -> None:
@@ -365,6 +369,7 @@ class MakesSenseApp:
                 self._last_fix = None
                 self._raw_token = (self._raw_token + suffix).split()[-1][-32:] if (self._raw_token + suffix).strip() else ''
                 self._schedule(0.008, send_text, suffix)
+                self._trigger_rgb_predict()
                 self.hud.hide()
                 return True
             return False
@@ -426,6 +431,7 @@ class MakesSenseApp:
             self._holding = False
             self._last_type_ts = time.monotonic()
             self._pause_checked = False
+            self._trigger_rgb_predict()
             self.hud.hide()
             return False
 
@@ -512,6 +518,7 @@ class MakesSenseApp:
         self._holding = False
         self._last_type_ts = time.monotonic()
         self._pause_checked = (ch == ' ' and self._lang != 'ru')
+        self._trigger_rgb_predict()
         if not self._offering:
             self.hud.hide()
 
@@ -623,6 +630,43 @@ class MakesSenseApp:
         sub = 'Слово добавлено в словарь' if learned else 'Возвращено (повторная отмена добавит в словарь)'
         self.hud.show_event('status', f'Отменено: {old_word}', sub, ttl_ms=2000)
 
+    def _trigger_rgb_predict(self) -> None:
+        if self.cfg.get('rgb_enabled', True):
+            self._rgb_pred_seq += 1
+            self._rgb_pred_ev.set()
+
+    def _rgb_pred_loop(self) -> None:
+        """Compute top-3 next-key predictions immediately on every keystroke for snappy RGB."""
+        last_seq = 0
+        while self._running:
+            self._rgb_pred_ev.wait(timeout=0.5)
+            self._rgb_pred_ev.clear()
+            if not self._running or not self.cfg.get('enabled', True) or not self.cfg.get('rgb_enabled', True):
+                continue
+            seq = self._rgb_pred_seq
+            if seq == last_seq or self._dirty_word:
+                continue
+            last_seq = seq
+            lang = self._lang
+            ctx_gen = self._ctx_gen
+            try:
+                if lang == 'ru':
+                    if not self.cfg.get('ru_enabled', True):
+                        continue
+                    top_next = self.ru.predict_next_keys()
+                else:
+                    if not self.cfg.get('en_enabled', True):
+                        continue
+                    top_next = self.en.predict_next_keys()
+            except Exception:
+                continue
+            if ctx_gen != self._ctx_gen:
+                continue
+            if top_next:
+                self.rgb.set_next_predictions(top_next, lang=lang)
+            else:
+                self.rgb.clear()
+
     def _pause_loop(self) -> None:
         while self._running:
             time.sleep(0.04)
@@ -698,6 +742,7 @@ class MakesSenseApp:
         LOG_PATH.write_text('', encoding='utf-8')
         self._record('STARTING Tolk (100% local Rust RU+EN)')
         self.hook.start()
+        threading.Thread(target=self._rgb_pred_loop, daemon=True, name='rgb-pred').start()
         threading.Thread(target=self._pause_loop, daemon=True, name='pause-poll').start()
         threading.Thread(target=self._run_tray, daemon=True, name='tray').start()
         if self.start_minimized:
@@ -708,6 +753,7 @@ class MakesSenseApp:
 
     def shutdown(self) -> None:
         self._running = False
+        self._rgb_pred_ev.set()
         self.rgb.stop()
         self.memory.save()
         self.hook.stop()

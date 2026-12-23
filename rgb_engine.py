@@ -1,11 +1,16 @@
-"""OpenRGB SDK Client + Live Virtual RGB Keyboard State Engine (zero external deps).
-Talks directly to OpenRGB SDK Server (TCP 127.0.0.1:6742, protocol v3/v4) to light up
-physical RGB keyboards (Sonix/Keychron/Razer/Corsair/Logitech/HyperX/Redragon/etc.)
+"""Direct AJAZZ AK980 HID + OpenRGB SDK Client + Live Virtual RGB Keyboard Engine.
+Supports native per-key RGB on AJAZZ AK980 / AK980 PRO (USB real-time HID & 2.4G
+wireless dongle, zero external deps) and OpenRGB SDK Server (TCP 127.0.0.1:6742)
 with live AI next-key probabilities, Tab suggestions, Guard alerts, and Autofix pulses."""
 import socket
 import struct
 import threading
 import time
+
+try:
+    from ajazz_ak980 import AjazzAK980Device
+except Exception:
+    AjazzAK980Device = None
 
 # Standard physical key IDs used by both OpenRGB LED matching and the Virtual RGB Keyboard UI
 # Map Russian JCUKEN lowercase -> physical US QWERTY key ID
@@ -117,31 +122,64 @@ def _parse_controller_keyboard(data: bytes) -> dict | None:
 
 
 class OpenRGBController:
-    """Thread-safe OpenRGB SDK TCP client + live virtual keyboard state mirror."""
+    """Thread-safe RGB backend (Native AJAZZ AK980 USB/2.4G + OpenRGB SDK) + virtual mirror."""
 
     def __init__(self, host: str = '127.0.0.1', port: int = 6742):
         self.host = host
         self.port = port
         self.enabled = True
         self.connected = False
-        self.device_name = 'Виртуальная клавиатура (OpenRGB не запущен)'
+        self.device_name = 'Виртуальная клавиатура (подсветка не подключена)'
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
+        self._backend = ''  # 'ajazz_usb', 'ajazz_24g', 'openrgb', or ''
+        self._ajazz = AjazzAK980Device() if AjazzAK980Device else None
         self._sock: socket.socket | None = None
         self._dev_idx = -1
         self._num_leds = 0
         self._key_map: dict[str, int] = {}
-        self._base_rgb = (18, 16, 15)  # Subtle warm charcoal ambient glow
+        self._base_rgb = (0, 0, 0)  # All non-predicted keys completely off
         self._key_colors: dict[str, tuple[int, int, int]] = {}
         self._key_labels: dict[str, str] = {}
         self._pulse_until: dict[str, float] = {}
-        self._status_msg = 'Ожидание OpenRGB SDK (порт 6742)'
+        self._last_pushed: dict[str, tuple[int, int, int]] | None = None
+        self._last_push_ts = 0.0
+        self._was_enabled = True
+        self._status_msg = 'Поиск AJAZZ AK980 (USB / 2.4G) или OpenRGB (6742)...'
         self._running = True
         self._last_try = 0.0
+        self._wake_ev = threading.Event()
         threading.Thread(target=self._loop, daemon=True, name='rgb-loop').start()
 
-    def connect_once(self) -> bool:
+    def _connect_ajazz(self) -> bool:
+        if not self._ajazz:
+            return False
         try:
-            s = socket.create_connection((self.host, self.port), timeout=0.6)
+            if self._ajazz.connect():
+                bkind = 'ajazz_usb' if self._ajazz.mode == 'usb' else 'ajazz_24g'
+                with self._lock:
+                    self._backend = bkind
+                    self.device_name = self._ajazz.device_name
+                    self.connected = True
+                    self._last_pushed = None
+                    self._status_msg = f'{self._ajazz.device_name} — подключено (97 клавиш)'
+                return True
+        except Exception:
+            pass
+        return False
+
+    def connect_once(self) -> bool:
+        with self._io_lock:
+            if self.connected:
+                return True
+            if self._connect_ajazz():
+                return True
+            ajazz_hint = self._ajazz.hint_status if self._ajazz else ''
+            return self._connect_openrgb(ajazz_hint)
+
+    def _connect_openrgb(self, ajazz_hint: str = '') -> bool:
+        try:
+            s = socket.create_connection((self.host, self.port), timeout=0.25)
             s.settimeout(1.2)
             # 1. Client name + protocol version negotiation
             name_b = b'Tolk Neural Keyboard\x00'
@@ -173,70 +211,71 @@ class OpenRGBController:
                 s.close()
                 with self._lock:
                     self.connected = False
-                    self._status_msg = f'OpenRGB подключён ({n_dev} устр.), но клавиатура не найдена'
+                    self._backend = ''
+                    self._status_msg = ajazz_hint or f'OpenRGB подключён ({n_dev} устр.), но клавиатура не найдена'
                 return False
             # Switch device to Direct / Custom mode so per-key LEDs update smoothly
             s.sendall(_pack_pkt(found_idx, _PKT_SET_CUSTOM_MODE))
             with self._lock:
                 self._sock = s
+                self._backend = 'openrgb'
                 self._dev_idx = found_idx
                 self._num_leds = found['num_leds']
                 self._key_map = found['key_map']
                 self.device_name = found['name']
                 self.connected = True
+                self._last_pushed = None
                 self._status_msg = f'OpenRGB: {found["name"]} ({len(found["key_map"])} клавиш)'
             return True
         except Exception:
             with self._lock:
                 self.connected = False
-                self._status_msg = 'OpenRGB SDK не найден (127.0.0.1:6742) — работает виртуальный режим'
+                self._backend = ''
+                self._status_msg = ajazz_hint or 'AJAZZ AK980 (USB/2.4G) и OpenRGB (6742) не найдены — виртуальный режим'
             return False
 
     def set_next_predictions(self, top_next: list[tuple[str, int]], lang: str = 'ru', offering_tab: bool = False) -> None:
-        """Light top-3 predicted next keys in warm AI amber + Tab in vivid emerald when ready."""
-        now = time.monotonic()
+        """Light ONLY the bright top-3 predicted next keys; keep all other keys off."""
         table = RU_TO_KEY if lang == 'ru' else EN_TO_KEY
         with self._lock:
-            # Clear expired non-pulsing keys
             new_cols: dict[str, tuple[int, int, int]] = {}
             new_lbls: dict[str, str] = {}
-            for k, t_end in list(self._pulse_until.items()):
-                if t_end > now and k in self._key_colors:
-                    new_cols[k] = self._key_colors[k]
-                    if k in self._key_labels:
-                        new_lbls[k] = self._key_labels[k]
-                else:
-                    self._pulse_until.pop(k, None)
+            self._pulse_until.clear()
 
-            palette = [(244, 86, 47), (251, 146, 60), (250, 204, 21)]  # Brand signal orange -> amber -> gold
-            for idx, (ch, pct) in enumerate(top_next[:3]):
+            # Bright distinct colors for top-3 predicted keys (#1 hottest -> #3)
+            palette = [(255, 65, 10), (255, 150, 0), (255, 225, 0)]
+            for ch, pct in top_next:
+                if len(new_cols) >= 3:
+                    break
                 kid = table.get(ch.lower())
                 if not kid or kid in new_cols:
                     continue
-                scale = max(0.35, min(1.0, pct / 55.0))
-                r, g, b = palette[min(idx, 2)]
-                new_cols[kid] = (int(r * scale), int(g * scale), int(b * scale))
+                new_cols[kid] = palette[len(new_cols)]
                 new_lbls[kid] = f'{pct}%'
 
-            if offering_tab and 'TAB' not in new_cols:
-                new_cols['TAB'] = (34, 197, 94)  # Vivid emerald Tab cue
-                new_lbls['TAB'] = 'TAB'
+            if self._key_colors != new_cols or self._key_labels != new_lbls:
+                self._key_colors = new_cols
+                self._key_labels = new_lbls
+                self._wake_ev.set()
 
-            self._key_colors = new_cols
-            self._key_labels = new_lbls
+    def clear(self) -> None:
+        """Turn off all key LEDs."""
+        with self._lock:
+            if self._key_colors or self._key_labels:
+                self._key_colors = {}
+                self._key_labels = {}
+                self._pulse_until.clear()
+                self._wake_ev.set()
 
     def pulse_key(self, key_id: str, rgb: tuple[int, int, int], duration_sec: float = 0.45, label: str = '') -> None:
-        with self._lock:
-            self._key_colors[key_id] = rgb
-            if label:
-                self._key_labels[key_id] = label
-            self._pulse_until[key_id] = time.monotonic() + duration_sec
+        # Top-3-only mode: do not light up extra pulse keys
+        return
 
     def pulse_guard(self, hold_sec: float = 3.0) -> None:
-        self.pulse_key('ENTER', (239, 68, 68), duration_sec=hold_sec, label='HOLD')
+        return
 
     def pulse_fix(self) -> None:
-        self.pulse_key('SPACE', (16, 185, 129), duration_sec=0.35, label='FIX')
+        return
 
     def snapshot(self) -> dict:
         now = time.monotonic()
@@ -254,16 +293,77 @@ class OpenRGBController:
                 'labels': dict(self._key_labels),
             }
 
-    def _push_openrgb(self) -> None:
+    def _active_colors_locked(self) -> dict[str, tuple[int, int, int]]:
+        now = time.monotonic()
+        cols = {}
+        for k, rgb in self._key_colors.items():
+            if k in self._pulse_until and self._pulse_until[k] < now:
+                continue
+            cols[k] = rgb
+        return cols
+
+    def _push_hardware(self) -> None:
         with self._lock:
-            if not self.enabled or not self.connected or not self._sock or self._num_leds <= 0:
+            if not self.enabled or not self.connected:
+                return
+            backend = self._backend
+            cols = self._active_colors_locked()
+            base = self._base_rgb
+            last_cols = self._last_pushed
+            last_ts = self._last_push_ts
+        now = time.monotonic()
+        changed = (last_cols != cols)
+        if backend == 'ajazz_usb':
+            # RAM-only real-time mode: push immediately on change, refresh every 1.5s
+            if not changed and (now - last_ts) < 1.5:
+                return
+            with self._io_lock:
+                ok = bool(self._ajazz and self._ajazz.push_colors(cols, base))
+            if ok:
+                with self._lock:
+                    self._last_pushed = dict(cols)
+                    self._last_push_ts = time.monotonic()
+            else:
+                self._disconnect_hw('AJAZZ AK980 (USB) отключена — переподключение...')
+        elif backend == 'ajazz_24g':
+            # 2.4G wireless: push immediately on change (naturally coalesces during 150ms transfer)
+            if not changed:
+                return
+            with self._io_lock:
+                ok = bool(self._ajazz and self._ajazz.push_colors(cols, base))
+            if ok:
+                with self._lock:
+                    self._last_pushed = dict(cols)
+                    self._last_push_ts = time.monotonic()
+            else:
+                self._disconnect_hw('AJAZZ AK980 (2.4G) не отвечает — переподключение...')
+        elif backend == 'openrgb':
+            self._push_openrgb(cols, base)
+
+    def _disconnect_hw(self, msg: str) -> None:
+        with self._io_lock:
+            if self._ajazz:
+                self._ajazz.close(restore=False)
+        with self._lock:
+            self.connected = False
+            self._backend = ''
+            self._last_pushed = None
+            self._status_msg = msg
+            if self._sock:
+                try:
+                    self._sock.close()
+                except Exception:
+                    pass
+                self._sock = None
+
+    def _push_openrgb(self, cols: dict[str, tuple[int, int, int]], base: tuple[int, int, int]) -> None:
+        with self._lock:
+            if not self._sock or self._num_leds <= 0:
                 return
             sock = self._sock
             dev_idx = self._dev_idx
             n = self._num_leds
             kmap = self._key_map
-            cols = dict(self._key_colors)
-            base = self._base_rgb
         buf = bytearray(4 + 2 + n * 4)
         struct.pack_into('<IH', buf, 0, len(buf), n)
         br, bg, bb = base
@@ -276,27 +376,36 @@ class OpenRGBController:
         try:
             sock.sendall(_pack_pkt(dev_idx, _PKT_UPDATE_LEDS, bytes(buf)))
         except Exception:
-            with self._lock:
-                self.connected = False
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-                self._sock = None
+            self._disconnect_hw('OpenRGB отключён — переподключение...')
 
     def _loop(self) -> None:
         while self._running:
+            self._wake_ev.clear()
             if self.enabled:
-                if not self.connected and (time.monotonic() - self._last_try) >= 5.0:
+                self._was_enabled = True
+                if not self.connected and (time.monotonic() - self._last_try) >= 3.0:
                     self._last_try = time.monotonic()
                     self.connect_once()
                 if self.connected:
-                    self._push_openrgb()
-            time.sleep(0.05)  # 20 FPS smooth updates
+                    self._push_hardware()
+            elif self._was_enabled:
+                self._was_enabled = False
+                with self._io_lock:
+                    if self._ajazz and self._ajazz.connected:
+                        self._ajazz.restore_light_mode()
+                with self._lock:
+                    self._last_pushed = None
+            self._wake_ev.wait(timeout=0.2)
 
     def stop(self) -> None:
         self._running = False
+        self._wake_ev.set()
+        with self._io_lock:
+            if self._ajazz:
+                self._ajazz.close(restore=True)
         with self._lock:
+            self.connected = False
+            self._backend = ''
             if self._sock:
                 try:
                     self._sock.close()

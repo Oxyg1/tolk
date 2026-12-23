@@ -60,6 +60,7 @@ def main() -> None:
         '--hidden-import', 'comtypes.gen',
         '--hidden-import', 'comtypes.client',
         '--hidden-import', 'pystray._win32',
+        '--hidden-import', 'ajazz_ak980',
         '--hidden-import', 'stats_card',
     ]
     for fname in ORIGINAL_ASSETS:
