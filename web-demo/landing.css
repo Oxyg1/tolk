@@ -224,7 +224,7 @@ section[id] { scroll-margin-top: 76px; }
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 15.22 / 4.24;
+  aspect-ratio: 15.22 / 4.55;
   border-radius: var(--radius-panel);
   background: #120e0c;
   border: 1px solid var(--hairline);
