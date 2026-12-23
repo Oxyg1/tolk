@@ -1,206 +1,86 @@
-import { TolkWasmEngine } from './engine.js';
+import { TolkWasmEngine, isRuChar } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c');
-const ctx = cv.getContext('2d');
+const g = cv.getContext('2d');
 const inp = $('in');
 const dot = $('dot');
 const autoBtn = $('auto');
+const tabBtn = $('tab-btn');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const KB = ['йцукенгшщзхъ', 'фывапролджэ', 'ячсмитьбю'];
-const EN = "qwertyuiop[]asdfghjkl;'zxcvbnm,.";
-const ABC = 'абвгдежзиклмнопрстуфхцчшэюя';
+const RU = ['йцукенгшщзхъ', 'фывапролджэ', 'ячсмитьбю'];
+const EN = ["qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,."];
+const keys = {};
+const list = [];
 
-let W = 800, H = 480;
-let keys = {}, probs = [], comets = [], cards = [], cardsAt = 0;
-let letters = ['T', 'o', 'l', 'k'], was = '', wordAt = 0, energy = 0, turn = 0;
+// 60% mechanical layout in logical units (width = 15.2u, height = 3.8u)
+// Left column x=0.1..1.45 holds TAB; rows stagger cleanly; right side holds ENTER.
+RU.forEach((row, r) => {
+  const xOff = [1.75, 2.08, 2.55][r];
+  [...row].forEach((ch, i) => {
+    const k = { ch, en: EN[r][i], x: xOff + i + 0.48, y: 1.04 + r * 1.02, heat: 0, to: 0, pct: 0, press: 0 };
+    list.push(k);
+    keys[ch] = keys[k.en] = k;
+  });
+});
+keys['ё'] = keys['е'];
 
-const ease = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
-const now = () => performance.now();
+const TAB_KEY = { x: 0.22, y: 0.60, w: 1.38, h: 0.88 };
+const ENTER_KEY = { x: 13.38, y: 1.62, w: 1.56, h: 0.88 };
+const GRID_W = 15.22;
+const GRID_H = 4.24;
+const N = 80;
+
+const eng = new TolkWasmEngine();
+let nextChars = [];
+let trace = null;
+let fromTrace = null;
+let morph = 1;
+let sug = '';
+let undoVal = null;
+let held = false;
+let guardFlash = 0;
+let tabLit = 0;
+let run = 0;
 
 function phase(i, text) {
   [...$('steps').children].forEach((li, j) => li.classList.toggle('on', i === j));
   $('why').textContent = text;
 }
 
-function layout() {
-  const d = Math.min(devicePixelRatio || 1, 2);
-  W = cv.clientWidth || 800;
-  H = cv.clientHeight || 480;
-  cv.width = W * d;
-  cv.height = H * d;
-  ctx.setTransform(d, 0, 0, d, 0, 0);
-  keys = {};
-  const s = Math.min(44, (W - 24) / 12.6);
-  KB.forEach((row, j) => {
-    [...row].forEach((ch, i) => {
-      keys[ch] = {
-        x: W / 2 + (i - (row.length - 1) / 2) * s,
-        y: H - s * (2.6 - j) - 10,
-        s: s - 5,
-        f: 0,
-        h: 0,
-      };
-    });
+function makePath(word) {
+  const pts = [...word.toLowerCase()].map((ch) => keys[ch]).filter(Boolean);
+  if (!pts.length) return null;
+  if (pts.length === 1) return Array.from({ length: N }, () => [pts[0].x, pts[0].y]);
+  const d = [0];
+  for (let i = 1; i < pts.length; i++) {
+    d[i] = d[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  const total = d[d.length - 1];
+  return Array.from({ length: N }, (_, n) => {
+    const s = (total * n) / (N - 1);
+    let i = 1;
+    while (i < pts.length - 1 && d[i] < s) i++;
+    const a = pts[i - 1];
+    const b = pts[i];
+    const span = d[i] - d[i - 1];
+    const f = span > 1e-6 ? (s - d[i - 1]) / span : 0;
+    return [a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f];
   });
 }
 
-function show(text, fixedFrom) {
-  was = fixedFrom || '';
-  letters = [...(text || 'Tolk')];
-  wordAt = now();
+function detectLang(s) {
+  return /[а-яё]/i.test(s) ? 'ru' : 'en';
 }
 
-function deal(list, win) {
-  cards = list.slice(0, W < 600 ? 2 : 3).map(([w, p]) => ({ w, p, win: w === win }));
-  cardsAt = now();
-}
-
-function fire(ch) {
-  const k = keys[ch] || keys[[...KB.join('')][EN.indexOf(ch)]];
-  if (!k) return;
-  k.f = 1;
-  energy = 1;
-  if (!calm) comets.push({ k, t: 0, bend: (Math.random() - 0.5) * W * 0.48 });
-}
-
-function bez(a, b, c, d, t) {
-  const u = 1 - t;
-  return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
-}
-
-function roundBox(l, t, w, h, r, fill, stroke) {
-  ctx.beginPath();
-  ctx.roundRect(l, t, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-  }
-}
-
-function draw(time) {
-  if (!keys['й']) return requestAnimationFrame(draw);
-  const T = now();
-  const wy = H * 0.185;
-  const top = keys['й'].y - keys['й'].s / 2 - 28;
-  const t = calm ? 0 : time / 1000;
-
-  ctx.clearRect(0, 0, W, H);
-  energy *= 0.975;
-
-  const g = ctx.createRadialGradient(W / 2, wy, 0, W / 2, wy, W * 0.48);
-  g.addColorStop(0, `rgba(244,86,47,${0.14 + energy * 0.12})`);
-  g.addColorStop(1, 'rgba(244,86,47,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.lineWidth = 1.15;
-  for (let i = 0; i < 32; i++) {
-    const u = i / 31;
-    const a = Math.sin(t * 0.7 + i * 0.37);
-    const b = Math.cos(t * 0.5 + i * 0.23);
-    ctx.strokeStyle = `hsla(${10 + u * 28},88%,58%,${0.06 + energy * 0.12})`;
-    ctx.beginPath();
-    ctx.moveTo(W * (0.08 + u * 0.84), top);
-    ctx.bezierCurveTo(W * (u + a * 0.2), H * 0.54, W * (1 - u + b * 0.2), H * 0.4, W / 2 + (u - 0.5) * W * 0.44, wy + 44);
-    ctx.stroke();
-  }
-  comets = comets.filter((c) => c.t < 1);
-  for (const c of comets) {
-    c.t += 0.036;
-    for (let i = 0; i < 12; i++) {
-      const q = c.t - i * 0.014;
-      if (q < 0) break;
-      ctx.fillStyle = `rgba(255,${190 - i * 9},120,${(1 - i / 12) * 0.75})`;
-      ctx.beginPath();
-      ctx.arc(bez(c.k.x, c.k.x + c.bend, W / 2 - c.bend, W / 2, q), bez(c.k.y, H * 0.54, H * 0.42, wy + 42, q), 3.6 - i * 0.22, 0, 7);
-      ctx.fill();
-    }
-  }
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.textBaseline = 'middle';
-
-  let f = Math.min(78, W * 0.125);
-  ctx.font = `800 ${f}px Unbounded,sans-serif`;
-  f *= Math.min(1, (W - 36) / Math.max(1, ctx.measureText(letters.join('')).width));
-  ctx.font = `800 ${f}px Unbounded,sans-serif`;
-  let px = W / 2 - ctx.measureText(letters.join('')).width / 2;
-  ctx.textAlign = 'left';
-  letters.forEach((ch, i) => {
-    const age = T - wordAt - i * 70;
-    const w = ctx.measureText(ch).width;
-    const changed = was && was[i] !== ch;
-    const rolling = was && !calm && age < 340;
-    const out = rolling && ch !== ' ' ? (age < 0 ? was[i] || '' : ABC[((T / 55 + i * 7) | 0) % ABC.length]) : ch;
-    ctx.shadowColor = changed ? '#4ade80' : '#f4562f';
-    ctx.shadowBlur = changed ? 22 : 12;
-    ctx.fillStyle = changed && !rolling ? '#86efac' : '#f7f1e9';
-    ctx.fillText(out, px, wy);
-    px += w;
-  });
-  ctx.shadowBlur = 0;
-  ctx.textAlign = 'center';
-
-  const n = cards.length;
-  const cw = Math.min(206, (W - 28 - (n - 1) * 10) / Math.max(1, n));
-  const cy = Math.min(H * 0.36, top - 90);
-  cards.forEach((c, i) => {
-    const a = calm ? 1 : ease((T - cardsAt - i * 120) / 420);
-    const l = W / 2 - (n * cw + (n - 1) * 10) / 2 + i * (cw + 10);
-    const y = cy + (1 - a) * 32;
-    ctx.globalAlpha = a;
-    if (c.win) {
-      ctx.shadowColor = '#4ade80';
-      ctx.shadowBlur = 18;
-    }
-    roundBox(l, y, cw, 68, 12, c.win ? '#14241a' : '#1f1916', c.win ? '#4ade80' : '#44372f');
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#f2ede6';
-    ctx.font = `600 ${Math.min(19, (cw / Math.max(6, c.w.length)) * 1.45)}px 'Golos Text',sans-serif`;
-    ctx.fillText(c.w, l + cw / 2, y + 24);
-    if (c.p != null) {
-      roundBox(l + 14, y + 51, Math.max(4, (cw - 28) * c.p * a), 5, 3, c.win ? '#4ade80' : '#f4562f');
-      ctx.fillStyle = '#b3a79c';
-      ctx.font = `500 11px 'JetBrains Mono',monospace`;
-      ctx.fillText(Math.round(c.p * 100) + '%', l + cw / 2, y + 41);
-    }
-    ctx.globalAlpha = 1;
-  });
-
-  ctx.fillStyle = '#a89d93';
-  ctx.font = `500 12.5px 'Golos Text',sans-serif`;
-  ctx.fillText('Чем ярче клавиша, тем сильнее модель ждет эту букву', W / 2, top + 12);
-  for (const [c, k] of Object.entries(keys)) {
-    k.f *= 0.92;
-    const p = (probs.find((q) => q[0] === c) || [0, 0])[1];
-    const h = p ? 0.24 + 0.76 * Math.sqrt(p) : 0;
-    k.h = k.h + (h - k.h) * 0.12;
-    const m = Math.max(k.h, k.f);
-    if (m > 0.12) {
-      ctx.shadowColor = '#ff724c';
-      ctx.shadowBlur = 18 * m;
-    }
-    roundBox(k.x - k.s / 2, k.y - k.s / 2 - k.f * 4, k.s, k.s, 7, `rgb(${36 + 204 * m},${28 + 64 * m},${24 + 26 * m})`);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#f2ede6';
-    ctx.font = `600 ${k.s * 0.44}px 'Golos Text',sans-serif`;
-    ctx.fillText(c, k.x, k.y - k.f * 4);
-  }
-  requestAnimationFrame(draw);
-}
-
-function renderBars(el, list, emptyMsg) {
-  if (!list || !list.length) {
+function renderBars(el, items, emptyMsg) {
+  if (!items || !items.length) {
     if (emptyMsg) el.innerHTML = `<p class="muted-note">${emptyMsg}</p>`;
     return;
   }
   el.replaceChildren(
-    ...list.slice(0, 4).map(([w, p]) => {
+    ...items.slice(0, 4).map(([w, p]) => {
       const r = document.createElement('div');
       r.className = 'prob-row';
       const a = document.createElement('span');
@@ -218,105 +98,348 @@ function renderBars(el, list, emptyMsg) {
   );
 }
 
-const eng = new TolkWasmEngine();
-let sug = '', run = 0;
-
-function step() {
+function look() {
   if (!eng.ready) return;
-  const v = inp.value, ch = v.slice(-1).toLowerCase(), head = v.trimEnd();
-  const last = head.split(' ').pop() || '';
-  const before = head.slice(0, head.length - last.length);
-  const me = ++turn, done = v.endsWith(' ') && !!last;
-  if (ch && ch !== ' ') fire(ch);
-  sug = '';
-  let fixed = '';
-  if (done) {
-    const lay = /^[a-z\[\];',.]+$/i.test(last) && eng.checkLayoutEnToRu(last);
-    const insp = !lay && eng.inspectFix(before, last);
-    const fix = lay || eng.ruFindFix(before, last);
-    let list = ((insp && insp.cands) || []).map((c) => [c.w, c.prob]);
-    if (fix && fix.newWord !== last) {
-      fixed = fix.newWord;
-      inp.value = before + fixed + ' ';
-      if (!list.some((c) => c[0] === fixed)) list.unshift([fixed, fix.conf ? fix.conf / 100 : null]);
-      list.sort((p, q) => (q[0] === fixed) - (p[0] === fixed));
-    }
-    if (list.length) renderBars($('cand'), list.map(([w, p]) => [w, p || 0]));
-    else $('cand').innerHTML = '<p class="muted-note">Опечаток не найдено, слово написано верно.</p>';
-    show(last);
-    deal(list, '');
-    phase(1, lay ? `«${last}» похоже на русское слово в английской раскладке.` : `Слово «${last}» закончено. Сравниваю кандидатов по контексту.`);
-  } else {
-    show(v ? v.split(' ').pop() : '');
-    phase(0, 'Читает каждую букву и подсвечивает клавиши, которые ждет следующими.');
+  const line = inp.value;
+  const word = (line.match(/\S*$/) || [''])[0];
+  if (word) {
+    trace = makePath(word);
+    fromTrace = null;
+    morph = 1;
+    const lastK = keys[word.slice(-1).toLowerCase()];
+    if (lastK) lastK.press = 1;
   }
-  const n = eng.inspectNext(inp.value, 'ru');
-  probs = (n && n.chars.slice(0, 7)) || [];
-  const words = (n && n.words) || [];
-  renderBars($('next'), words, 'Продолжайте ввод...');
-  if (!done) {
-    deal(words, '');
+  const lng = detectLang(line);
+  const info = line ? eng.inspectNext(line, lng) : null;
+  nextChars = ((info && info.chars) || []).filter(([ch]) => keys[ch]).slice(0, 5);
+  list.forEach((k) => { k.to = 0; k.pct = 0; });
+  nextChars.forEach(([ch, p], idx) => {
+    keys[ch].to = Math.sqrt(p);
+    if (idx < 3) keys[ch].pct = Math.round(p * 100);
+  });
+  const words = (info && info.words) || [];
+  renderBars($('next'), words, 'Ожидаю ввод...');
+  const comp = line ? eng.complete(line, word, lng) : null;
+  sug = comp && comp.offering ? comp.suggestion : '';
+  tabBtn.hidden = !sug;
+  if (sug) tabBtn.textContent = `Tab: ${sug}`;
+  if (sug && line.endsWith(' ')) {
+    phase(3, `Предлагает «${sug}». Нажмите Tab или кнопку, чтобы вставить.`);
+  }
+}
+
+function fix() {
+  const line = inp.value.slice(0, -1);
+  const w = (line.match(/\S*$/) || [''])[0];
+  if (!w) return;
+  const before = line.slice(0, -w.length);
+  const hasRu = [...w].some(isRuChar);
+  const t0 = performance.now();
+  const insp = hasRu ? eng.inspectFix(before, w) : null;
+  const r =
+    (!hasRu && eng.checkLayoutEnToRu(w)) ||
+    (hasRu && eng.checkLayoutRuToEnPriority(w)) ||
+    (hasRu && eng.checkPostPair(before, w)) ||
+    (hasRu && eng.ruFixSpacePair(before, null, w)) ||
+    (hasRu && eng.ruRecheckPrev(before, null, w)) ||
+    (hasRu ? eng.ruFindFix(before, w) : eng.enFindFix(before, w));
+  const ms = performance.now() - t0;
+
+  let cands = ((insp && insp.cands) || []).map((c) => [c.w, c.prob]);
+  if (r && r.newWord !== r.oldWord) {
+    undoVal = inp.value;
+    inp.value = line.slice(0, line.length - r.oldWord.length) + r.newWord + ' ';
+    fromTrace = makePath(r.oldWord);
+    trace = makePath(r.newWord);
+    morph = calm ? 1 : 0;
+    if (!cands.some((c) => c[0] === r.newWord)) {
+      cands.unshift([r.newWord, r.conf ? r.conf / 100 : 0.98]);
+    }
+    cands.sort((a, b) => (b[0] === r.newWord) - (a[0] === r.newWord));
+    renderBars($('cand'), cands);
+    phase(2, `Исправлено: «${r.oldWord}» -> «${r.newWord}» (${ms.toFixed(1)} мс). Backspace откатит правку.`);
+  } else {
+    if (cands.length) renderBars($('cand'), cands);
+    else $('cand').innerHTML = '<p class="muted-note">Опечаток не найдено, слово написано верно.</p>';
+    phase(1, `«${w}» проверено за ${ms.toFixed(1)} мс. Опечаток нет.`);
+  }
+}
+
+function typed() {
+  held = false;
+  undoVal = null;
+  if (inp.value.endsWith(' ')) {
+    fix();
+  } else if (inp.value) {
+    phase(0, 'Читает буквы: дуги показывают топ-5 вероятных следующих клавиш.');
+  }
+  look();
+}
+
+function acceptTab() {
+  if (!sug) return;
+  const word = sug;
+  inp.value += word + ' ';
+  trace = makePath(word);
+  fromTrace = null;
+  morph = 1;
+  tabLit = 1;
+  sug = '';
+  tabBtn.hidden = true;
+  phase(3, `Вставлено по Tab: «${word}».`);
+  look();
+}
+
+function handleEnter() {
+  if (!inp.value.trim()) return;
+  const bad = eng.checkGuard(inp.value);
+  if (bad && !held) {
+    held = true;
+    guardFlash = 1;
+    phase(2, `Enter Guard удержал отправку (${bad.reason}). Нажмите Enter еще раз, если точно нужно отправить.`);
     return;
   }
-  if (inp.value.endsWith(' ')) {
-    const r = eng.complete(inp.value, '', 'ru');
-    if (r && r.offering) sug = r.suggestion;
+  phase(3, 'Сообщение отправлено локально. Контекст очищен.');
+  inp.value = '';
+  held = false;
+  trace = null;
+  fromTrace = null;
+  eng.resetAmbig();
+  look();
+}
+
+function drawSpecialKey(box, u, label, sub, fill, stroke, textCol, glowCol, glowAmt) {
+  g.save();
+  if (glowAmt > 0.04) {
+    g.shadowColor = glowCol;
+    g.shadowBlur = 22 * glowAmt;
   }
-  const offer = sug;
-  const isValid = !fixed && eng.ruIsValid(last);
-  setTimeout(() => {
-    if (me !== turn) return;
-    if (fixed) {
-      show(fixed, last);
-      cards.forEach((c) => (c.win = c.w === fixed));
-      energy = 1;
-      phase(2, `Исправлено: «${last}» -> «${fixed}».`);
-    } else {
-      phase(2, isValid ? `Слово «${last}» написано верно.` : `Замена не найдена, оставляю «${last}».`);
+  g.fillStyle = fill;
+  g.strokeStyle = stroke;
+  g.lineWidth = Math.max(1, u * 0.022);
+  g.beginPath();
+  g.roundRect(box.x * u, box.y * u, box.w * u, box.h * u, u * 0.16);
+  g.fill();
+  g.stroke();
+  g.shadowBlur = 0;
+  g.fillStyle = textCol;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `700 ${u * 0.22}px 'JetBrains Mono', monospace`;
+  g.fillText(label, (box.x + box.w / 2) * u, (box.y + box.h * (sub ? 0.42 : 0.52)) * u);
+  if (sub) {
+    g.font = `500 ${u * 0.14}px 'Golos Text', sans-serif`;
+    g.fillText(sub, (box.x + box.w / 2) * u, (box.y + box.h * 0.72) * u);
+  }
+  g.restore();
+}
+
+function draw(now) {
+  const W = cv.clientWidth || 960;
+  const u = W / GRID_W;
+  const H = Math.round(u * GRID_H);
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    cv.style.height = H + 'px';
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+
+  // Subtle top studio ambient vignette
+  const bg = g.createRadialGradient(W * 0.5, 0, 0, W * 0.5, H * 0.6, W * 0.65);
+  bg.addColorStop(0, 'rgba(244, 86, 47, 0.06)');
+  bg.addColorStop(1, 'rgba(18, 14, 12, 0)');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  // Physical TAB & ENTER keys
+  const tabOn = sug ? 1 : tabLit;
+  tabLit *= 0.92;
+  drawSpecialKey(
+    TAB_KEY, u, 'TAB', sug ? 'вставить' : '',
+    tabOn > 0.1 ? `rgba(52, 211, 153, ${0.18 + 0.68 * tabOn})` : '#1d1714',
+    tabOn > 0.1 ? '#34d399' : '#352b25',
+    tabOn > 0.45 ? '#120e0c' : (tabOn > 0.1 ? '#6ee7b7' : '#8c7f74'),
+    '#34d399', tabOn
+  );
+  const entOn = held ? (0.65 + 0.35 * Math.abs(Math.sin(now / 180))) : guardFlash;
+  if (!held) guardFlash = Math.max(0, guardFlash - 0.025);
+  drawSpecialKey(
+    ENTER_KEY, u, 'ENTER ⏎', held ? 'удержан' : '',
+    entOn > 0.08 ? `rgba(244, 86, 47, ${0.22 + 0.72 * entOn})` : '#1d1714',
+    entOn > 0.08 ? '#ff7c57' : '#352b25',
+    entOn > 0.45 ? '#120e0c' : (entOn > 0.08 ? '#ffd2c4' : '#8c7f74'),
+    '#f4562f', entOn
+  );
+
+  // 33 alphanumeric keys (hardware anodized caps)
+  for (const k of list) {
+    k.heat += (k.to - k.heat) * (calm ? 1 : 0.15);
+    k.press *= 0.86;
+    const h = Math.min(1, Math.max(k.heat, k.press * 0.75));
+    const kx = (k.x - 0.45) * u;
+    const ky = (k.y - 0.45) * u + k.press * u * 0.04;
+    const ks = u * 0.90;
+    if (h > 0.14) {
+      g.shadowColor = '#f4562f';
+      g.shadowBlur = 16 * h;
     }
-  }, 1100);
-  setTimeout(() => {
-    if (me !== turn) return;
-    deal(offer ? [[offer, null]] : words, offer);
-    phase(3, offer ? `Предлагает «${offer}». Нажмите Tab, чтобы вставить.` : 'Оценивает вероятные продолжения фразы.');
-  }, 2700);
+    g.fillStyle = '#1f1916';
+    g.strokeStyle = h > 0.15 ? `rgba(244, 86, 47, ${0.35 + 0.65 * h})` : '#332a24';
+    g.lineWidth = Math.max(1, u * 0.02);
+    g.beginPath();
+    g.roundRect(kx, ky, ks, ks, u * 0.16);
+    g.fill();
+    if (h > 0.02) {
+      g.save();
+      g.globalAlpha = Math.min(0.95, h * 0.92);
+      g.fillStyle = '#f4562f';
+      g.fill();
+      g.restore();
+    }
+    g.stroke();
+    g.shadowBlur = 0;
+
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = h > 0.52 ? '#14100e' : '#f2ede6';
+    g.font = `600 ${u * 0.33}px 'Golos Text', sans-serif`;
+    g.fillText(k.ch, k.x * u, k.y * u - u * 0.03 + k.press * u * 0.04);
+
+    g.fillStyle = h > 0.52 ? 'rgba(20,16,14,0.68)' : '#7f7368';
+    g.font = `500 ${u * 0.155}px 'JetBrains Mono', monospace`;
+    g.fillText(k.en, (k.x + 0.25) * u, (k.y + 0.28) * u + k.press * u * 0.04);
+
+    if (k.pct >= 4) {
+      g.fillStyle = h > 0.52 ? '#14100e' : '#ffab91';
+      g.font = `600 ${u * 0.14}px 'JetBrains Mono', monospace`;
+      g.fillText(k.pct + '%', (k.x - 0.19) * u, (k.y - 0.27) * u);
+    }
+  }
+
+  // Real probability arcs from last pressed key -> top-5 predicted next keys
+  const trimmed = inp.value.trimEnd();
+  const lastKey = keys[trimmed.slice(-1).toLowerCase()];
+  if (lastKey && nextChars.length) {
+    for (const [ch, p] of nextChars) {
+      const target = keys[ch];
+      if (!target) continue;
+      const a = [lastKey.x * u, lastKey.y * u];
+      const b = [target.x * u, target.y * u];
+      const lift = u * (0.65 + 0.55 * p);
+      const mid = [(a[0] + b[0]) / 2, Math.min(a[1], b[1]) - lift];
+      g.save();
+      g.strokeStyle = '#ff9a73';
+      g.lineWidth = Math.max(1.2, 1.1 + p * u * 0.15);
+      g.globalAlpha = 0.28 + 0.62 * Math.sqrt(p);
+      g.beginPath();
+      g.moveTo(a[0], a[1]);
+      g.quadraticCurveTo(mid[0], mid[1], b[0], b[1]);
+      g.stroke();
+      g.restore();
+      if (!calm) {
+        for (let i = 0; i < 3; i++) {
+          const s = (now / 1150 + i / 3) % 1;
+          const qx = (1 - s) ** 2 * a[0] + 2 * (1 - s) * s * mid[0] + s ** 2 * b[0];
+          const qy = (1 - s) ** 2 * a[1] + 2 * (1 - s) * s * mid[1] + s ** 2 * b[1];
+          g.fillStyle = '#fff5ee';
+          g.beginPath();
+          g.arc(qx, qy, 1.2 + p * 3.8, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+  }
+
+  // Real word key-path trace + live morph on autofix
+  if (trace) {
+    morph = Math.min(1, morph + 0.026);
+    const e = 1 - Math.pow(1 - morph, 3);
+    const strokePath = (pts, col, lw, dash = []) => {
+      g.save();
+      g.strokeStyle = col;
+      g.lineWidth = lw;
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.setLineDash(dash);
+      g.beginPath();
+      pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x * u, y * u));
+      g.stroke();
+      g.restore();
+    };
+    if (fromTrace) strokePath(fromTrace, 'rgba(244, 86, 47, 0.72)', Math.max(1.6, u * 0.036), [5, 7]);
+    const livePts = fromTrace
+      ? trace.map((p, i) => [fromTrace[i][0] + (p[0] - fromTrace[i][0]) * e, fromTrace[i][1] + (p[1] - fromTrace[i][1]) * e])
+      : trace;
+    strokePath(livePts, fromTrace ? '#34d399' : '#f2ede6', Math.max(2.2, u * 0.075));
+  }
+
+  // Enter Guard alert border pulse
+  if (entOn > 0.05) {
+    g.save();
+    g.strokeStyle = '#f4562f';
+    g.lineWidth = Math.max(3, u * 0.09);
+    g.globalAlpha = Math.min(0.95, entOn);
+    g.strokeRect(2, 2, W - 4, H - 4);
+    g.restore();
+  }
+  requestAnimationFrame(draw);
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-async function playLine(line, me) {
-  inp.value = '';
-  probs = [];
-  for (const c of line) {
-    if (me !== run) return;
-    inp.value += c;
-    step();
-    await wait(240);
-  }
-  await wait(4400);
-  if (me !== run) return;
-  if (line === 'доброе ' && sug) {
-    const w = sug;
-    turn++;
-    inp.value += w;
-    show(w);
-    for (const c of w) {
-      fire(c);
-      await wait(110);
-    }
-    await wait(1700);
-  }
+function stopDemo() {
+  run++;
+  autoBtn.textContent = 'Автодемо';
 }
+
+async function playLine(rawLine, me) {
+  const line = rawLine.replace(/\\t/g, '\t').replace(/\\n/g, '\n');
+  inp.value = '';
+  held = false;
+  undoVal = null;
+  trace = null;
+  fromTrace = null;
+  eng.resetAmbig();
+  look();
+  for (const ch of line) {
+    if (me !== run) return;
+    if (ch === '\t') {
+      await wait(1100);
+      if (me === run) acceptTab();
+    } else if (ch === '\n') {
+      await wait(950);
+      if (me === run) handleEnter();
+    } else {
+      inp.value += ch;
+      typed();
+    }
+    await wait(ch === ' ' ? 1350 : 120);
+  }
+  await wait(2200);
+}
+
 async function demo() {
   const me = ++run;
+  autoBtn.textContent = 'Пауза';
+  const script = [
+    'ghbdtn rfr ltkf ',
+    'это препятвсия ',
+    'он не знае тгде ',
+    'одеть куртку ',
+    'доброе \t',
+    'ключ sk-proj-DEMO123456789012\n',
+  ];
   while (me === run) {
-    for (const line of ['ghbdtn ', 'првиет ', 'какдела ', 'пргрмма ', 'севодня ', 'доброе ']) {
+    for (const line of script) {
       await playLine(line, me);
       if (me !== run) return;
     }
   }
 }
 
-// Benchmark ledger switch (Standard v3 vs Pro BPE)
+// Benchmark ledger switch (Tolk Pro v5 Q6 vs Standard v3)
 const BENCH = {
   pro: {
     big: '97.70%',
@@ -350,8 +473,7 @@ const BENCH = {
 
 document.querySelectorAll('[data-bench]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const mode = btn.dataset.bench;
-    const d = BENCH[mode];
+    const d = BENCH[btn.dataset.bench];
     if (!d) return;
     document.querySelectorAll('[data-bench]').forEach((b) => {
       b.classList.toggle('active', b === btn);
@@ -366,7 +488,6 @@ document.querySelectorAll('[data-bench]').forEach((btn) => {
   });
 });
 
-// Install command switcher + 1-click Copy
 const INSTALL_CMDS = {
   zip: 'Скачайте Tolk-Windows-x64.zip и запустите Tolk\\Tolk.exe',
   winget: 'winget install Oxyg1.Tolk',
@@ -374,12 +495,11 @@ const INSTALL_CMDS = {
 };
 document.querySelectorAll('[data-inst]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const k = btn.dataset.inst;
     document.querySelectorAll('[data-inst]').forEach((b) => {
       b.classList.toggle('active', b === btn);
       b.setAttribute('aria-selected', String(b === btn));
     });
-    $('inst-cmd').textContent = INSTALL_CMDS[k] || '';
+    $('inst-cmd').textContent = INSTALL_CMDS[btn.dataset.inst] || '';
   });
 });
 document.querySelectorAll('[data-copy]').forEach((btn) => {
@@ -396,7 +516,6 @@ document.querySelectorAll('[data-copy]').forEach((btn) => {
   });
 });
 
-// Subtle scroll reveals via IntersectionObserver (never main-thread scroll listener)
 if (!calm && 'IntersectionObserver' in window) {
   const io = new IntersectionObserver((entries) => {
     entries.forEach((e) => {
@@ -410,25 +529,39 @@ document.querySelectorAll('[data-try]').forEach((btn) => {
   btn.addEventListener('click', async () => {
     if (!eng.ready) return;
     const me = ++run;
+    autoBtn.textContent = 'Автодемо';
     inp.focus();
     await playLine(btn.dataset.try, me);
   });
 });
-inp.oninput = () => { run++; $('st').textContent = 'Вычисления идут локально в браузере (0 байт в сеть)'; step(); };
+
+inp.onpointerdown = stopDemo;
+inp.oninput = () => { $('st').textContent = 'Вычисления идут локально в браузере (0 байт в сеть)'; typed(); };
 inp.onkeydown = (e) => {
+  stopDemo();
   if (e.key === 'Tab' && sug && !e.shiftKey) {
     e.preventDefault();
-    run++;
-    inp.value += sug + ' ';
-    sug = '';
-    step();
+    acceptTab();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    handleEnter();
+  } else if (e.key === 'Backspace' && undoVal) {
+    e.preventDefault();
+    inp.value = undoVal;
+    undoVal = null;
+    fromTrace = null;
+    look();
+    phase(1, 'Вернул ваш исходный вариант.');
   }
 };
-autoBtn.onclick = () => eng.ready && demo();
-addEventListener('resize', layout);
+tabBtn.onclick = () => { stopDemo(); acceptTab(); inp.focus(); };
+autoBtn.onclick = () => {
+  if (!eng.ready) return;
+  if (autoBtn.textContent === 'Пауза') stopDemo();
+  else demo();
+};
 
-await document.fonts.load('800 40px Unbounded', 'Tolk привет').catch(() => {});
-layout();
+await document.fonts.load('600 18px "Golos Text"', 'йцукен').catch(() => {});
 requestAnimationFrame(draw);
 try {
   await eng.init(
@@ -439,8 +572,8 @@ try {
         inp.disabled = false;
         autoBtn.disabled = false;
         document.querySelectorAll('[data-try]').forEach((b) => (b.disabled = false));
-        $('st').textContent = '4 нейросети активны локально в браузере. Пишите или смотрите автодемо.';
-        demo();
+        $('st').textContent = '4 нейросети активны · 0 Б в сеть';
+        if (!calm) demo();
       }
       if (tag === 'ruphrase' && state === 'err') {
         dot.classList.add('err');

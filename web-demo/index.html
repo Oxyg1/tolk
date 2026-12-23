@@ -59,7 +59,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2>Посмотрите, как думает модель</h2>
-        <p class="section-sub">Ниже работает настоящий Rust WebAssembly движок прямо в вашей вкладке. Световые линии иллюстрируют проход сигнала, а буквы, исправления и вероятности считает нейросеть.</p>
+        <p class="section-sub">Ниже работает настоящий Rust WebAssembly движок прямо в вашей вкладке. Толщина дуг показывает реальную вероятность следующих клавиш, а линия пути слова по клавиатуре перестраивается при исправлении.</p>
         <p class="status-line" role="status"><i id="dot" class="status-dot" aria-hidden="true"></i><span id="st">Загружаю нейросети в ваш браузер...</span></p>
       </div>
 
@@ -69,24 +69,26 @@
         <li>Исправляет</li>
         <li>Угадывает дальше</li>
       </ol>
-      <p class="why" id="why">Смотрите: каждая нажатая буква сразу меняет прогноз следующих клавиш.</p>
-      <canvas id="c" class="bench-canvas" aria-hidden="true"></canvas>
+      <p class="why" id="why" aria-live="polite">Смотрите: дуги показывают топ-5 вероятных следующих клавиш, а линия рисует путь слова.</p>
+      <canvas id="c" class="bench-canvas" role="img" aria-label="Интерактивная клавиатура: дуги вероятностей следующих букв и морфинг пути исправленного слова"></canvas>
 
       <div class="bench-input-group">
-        <label class="field-label" for="in">Введите фразу с опечаткой или выберите пример</label>
+        <label class="field-label" for="in">Введите текст (Space правит, Backspace откатывает, Tab дописывает, Enter проверяет секреты)</label>
         <div class="input-row">
-          <input id="in" class="bench-input" placeholder="ghbdtn, првиет, какдела, пргрмма, доброе (+Tab)" autocomplete="off" spellcheck="false" disabled>
+          <input id="in" class="bench-input" placeholder="ghbdtn rfr ltkf, препятвсия, знае тгде, доброе (+Tab), sk-proj-... (+Enter)" autocomplete="off" autocorrect="off" spellcheck="false" disabled>
+          <button id="tab-btn" class="btn-tab" type="button" hidden></button>
           <button id="auto" class="btn-primary" type="button" disabled>Автодемо</button>
         </div>
       </div>
 
       <div class="demo-chips" role="group" aria-label="Быстрые примеры">
-        <button class="chip" type="button" data-try="ghbdtn " disabled>ghbdtn &rarr; привет</button>
-        <button class="chip" type="button" data-try="првиет " disabled>првиет &rarr; привет</button>
+        <button class="chip" type="button" data-try="ghbdtn rfr ltkf " disabled>ghbdtn rfr ltkf &rarr; раскладка</button>
+        <button class="chip" type="button" data-try="это препятвсия " disabled>препятвсия &rarr; препятствия</button>
+        <button class="chip" type="button" data-try="он не знае тгде " disabled>знае тгде &rarr; знает где</button>
         <button class="chip" type="button" data-try="какдела " disabled>какдела &rarr; как дела</button>
-        <button class="chip" type="button" data-try="пргрмма " disabled>пргрмма &rarr; программа</button>
-        <button class="chip" type="button" data-try="севодня " disabled>севодня &rarr; сегодня</button>
-        <button class="chip" type="button" data-try="доброе " disabled>доброе (+Tab)</button>
+        <button class="chip" type="button" data-try="одеть куртку " disabled>одеть куртку &rarr; надеть</button>
+        <button class="chip" type="button" data-try="доброе \t" disabled>доброе (+Tab)</button>
+        <button class="chip" type="button" data-try="ключ sk-proj-DEMO123456789012\n" disabled>sk-proj-... (+Enter Guard)</button>
       </div>
 
       <div class="readouts">
