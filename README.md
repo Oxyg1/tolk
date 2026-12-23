@@ -34,7 +34,7 @@ Zero cloud APIs, zero telemetry, zero Node.js — 4 custom-trained INT8 neural n
 - **Open-Source Punto Switcher Replacement (`0.00%` EN false switches):** converts `ghbdtn rfr ltkf -> привет как дела` on the fly without breaking `git commit`, `docker`, URLs, or `@mentions`. Convert any full line or selection via `Ctrl+Shift+L` or `Pause`.
 - **Tab Phrase Completion:** predicts word endings and 2–3 words ahead (`доброе -> утро`, `на самом -> деле`, `see you tomor -> row`).
 - **Enter Guard & App Guard (Local DLP):** blocks accidental `Enter` when your input contains API keys (`sk-`, `ghp_`, `AIza`), PINs, passwords, or card numbers, and auto-pauses in password fields (`UIA CurrentIsPassword`), terminals, and IDEs.
-- **Live OpenRGB Key Prediction:** lights up the top-3 predicted next keys in orange, `Tab` in green when a phrase is ready, and flashes `Enter` red when Enter Guard intercepts a secret.
+- **Live Per-Key RGB Prediction (Native HID + OpenRGB):** highlights the top-3 predicted next keys in real time on every keystroke (`~0.3–1.9 ms` background prediction, zero pause wait). Includes a zero-dependency **native Windows HID driver for proprietary Sonix keyboards** (tested on **AJAZZ AK980** — USB real-time RAM `~25–30 ms` and 2.4G Wireless `~165 ms`, auto-restores stock lighting on exit, no OpenRGB required) plus automatic **OpenRGB SDK** fallback.
 - **Built-In Shareable Stats Card:** export a local `1200×630` PNG snapshot of your typos fixed, layouts saved, and secrets held directly from Settings (`Карточка PNG`).
 
 ---
