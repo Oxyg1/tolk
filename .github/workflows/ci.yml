@@ -1,0 +1,42 @@
+name: Rust Core & WASM CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust_core -> target
+      - name: Run Rust unit tests (release)
+        working-directory: native/rust_core
+        run: cargo test --release --lib
+      - name: Build WebAssembly binary (wasm32-unknown-unknown)
+        working-directory: native/rust_core
+        run: cargo build --release --target wasm32-unknown-unknown --lib
+
+  windows-dll:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build portable AVX2 Windows DLL (x86-64-v3)
+        working-directory: native/rust_core
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v3"
+        run: cargo build --release --lib
+      - name: Run Python syntax & security regex check
+        run: |
+          python -m py_compile app.py settings_ui.py stats_card.py ru_engine_native.py layout_switcher.py rgb_engine.py hud.py

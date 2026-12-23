@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Tolk — Local RU+EN Neural Keyboard",
+  "version": "1.1.0",
+  "description": "100% offline Rust WebAssembly neural typo fixer, EN/RU layout switcher, and Enter Guard for text inputs. Zero network calls.",
+  "permissions": ["storage"],
+  "icons": {
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Tolk (0 bytes to network)"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content-loader.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["engine.js", "content-core.js", "assets/*"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

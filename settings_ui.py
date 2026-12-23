@@ -124,6 +124,7 @@ class SettingsWindow:
                 self.box(16, y, 178, 42, 21, SIG)
             self.text(38, y + 21, title, 14, BG if sel else SOFT, True, 'w')
             self.hit(16, y, 178, 42, lambda k=key: self._go(k))
+        self.button(16, H - 156, 178, 'Карточка PNG', self._share_card, True)
         self.button(16, H - 108, 178, 'Папка настроек', self._folder)
         self.button(16, H - 60, 178, 'Выйти из Tolk', self.app.shutdown)
         self.text(228, 26, dict(PAGES)[self._page], 28, INK, True)
@@ -165,7 +166,9 @@ class SettingsWindow:
 
     def _p_hint(self):
         pro = getattr(self.app.ru, 'pro_available', False)
-        pro_desc = ('BPE v4 · 23 МБ (активна)' if self._value('pro_model') else 'BPE v4 · 23 МБ') if pro else 'файл не найден'
+        pro_mb = getattr(self.app.ru, 'pro_size_mb', 0.0)
+        sz = f'{pro_mb:.1f} МБ' if pro_mb else '23 МБ'
+        pro_desc = (f'BPE Pro · {sz} (активна)' if self._value('pro_model') else f'BPE Pro · {sz}') if pro else 'файл не найден'
         for i, item in enumerate([('autocomplete', 'Автодополнение', 'Tab принимает'),
                                   ('multi_word', 'Фразы', 'несколько слов вперёд'),
                                   ('pro_model', 'Модель Pro', pro_desc),
@@ -303,6 +306,22 @@ class SettingsWindow:
 
     def _folder(self):
         os.startfile(str(getattr(self.app, 'data_dir', self.app.base_dir)))
+
+    def _share_card(self):
+        from datetime import datetime
+        from pathlib import Path
+        from stats_card import render_stats_card
+        out_dir = Path(getattr(self.app, 'data_dir', self.app.base_dir)) / 'cards'
+        fname = f"tolk-stats-{datetime.now().strftime('%Y%m%d-%H%M%S')}.png"
+        label = 'Tolk Pro · Rust AVX2' if getattr(self.app.ru, 'pro_available', False) and self._value('pro_model') else 'Tolk Standard · Rust AVX2'
+        saved = render_stats_card(self.app.stats, out_dir / fname, model_label=label)
+        if hasattr(self.app, 'recent_events'):
+            self.app.recent_events.append(f'Карточка сохранена: {saved.name}')
+            self._log_on = True
+        try:
+            os.startfile(str(saved))
+        except Exception:
+            pass
 
     def _demo(self):
         self.app.rgb.set_next_predictions([('а', 64), ('о', 21), ('е', 11)], lang='ru', offering_tab=True)

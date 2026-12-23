@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+# Submit via PR to https://github.com/microsoft/winget-pkgs under manifests/o/Oxyg1/Tolk/1.1.0/
+PackageIdentifier: Oxyg1.Tolk
+PackageVersion: 1.1.0
+PackageLocale: en-US
+Publisher: Oxyg1
+PublisherUrl: https://github.com/Oxyg1/tolk
+PublisherSupportUrl: https://github.com/Oxyg1/tolk/issues
+PackageName: Tolk
+PackageUrl: https://github.com/Oxyg1/tolk
+License: MIT
+LicenseUrl: https://github.com/Oxyg1/tolk/blob/main/LICENSE
+ShortDescription: 100% local RU+EN neural keyboard for Windows (Rust AVX2, 0 bytes to network).
+Description: >-
+  Local neural T9, typo fixer, EN/RU layout switcher, Tab phrase completion,
+  Enter Guard secret blocker, and live OpenRGB key prediction powered by 4 INT8
+  Rust neural networks. Zero cloud calls, zero telemetry.
+Tags:
+  - keyboard
+  - autocorrect
+  - rust
+  - offline
+  - privacy
+  - neural-network
+  - openrgb
+  - russian
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: Tolk\Tolk.exe
+        PortableCommandAlias: tolk
+    InstallerUrl: https://github.com/Oxyg1/tolk/releases/download/v1.1.0/Tolk-Windows-x64.zip
+    InstallerSha256: B58A0DF4E5CA840D0032FFF18D52038102C4652AC6B4FFD5E53C6FAD3A8A221B
+ManifestType: singleton
+ManifestVersion: 1.6.0

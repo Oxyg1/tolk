@@ -9,7 +9,7 @@ const RU2EN = Object.fromEntries([...RU_CHARS].map((c, i) => [c, EN_CHARS[i]]));
 const EN2RU_LINE = { ...EN2RU, '/': '.', '?': ',', '&': '?', '^': ':', '$': ';' };
 const RU2EN_LINE = { ...RU2EN, '.': '/', ',': '?', '?': '&', ':': '^', ';': '$' };
 
-const SECRET_RE = /(?:пин|pin|парол\w*|pass\w*|код|code|cvv|cvc|карт\w*|токен|token|ключ|key|секрет|secret)(?:\s+[а-яёa-z_-]{1,16}){0,3}\s*[:=\-]?\s*\S*\d{3,}|\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-zA-Z0-9]{16,}|ghp_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})\b/i;
+const SECRET_RE = /(?:пин|pin|парол\w*|pass\w*|код|code|cvv|cvc|карт\w*|токен|token|ключ|key|секрет|secret)(?:\s+[а-яёa-z_-]{1,16}){0,3}\s*[:=\-]?\s*\S*\d{3,}|\b(?:\d[ -]?){13,19}\b|\b(?:sk-(?:proj-|ant-)?[a-zA-Z0-9_\-]{16,}|sk_(?:live|test)_[a-zA-Z0-9]{16,}|gh[ps]_[a-zA-Z0-9]{20,}|hf_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,}|AKIA[0-9A-Z]{16})\b/i;
 
 const CLOTHES = new Set([
   'куртку','шапку','пальто','кофту','штаны','кроссовки','очки','маску','футболку','джинсы',
@@ -62,9 +62,9 @@ export class TolkWasmEngine {
     if (onStep) onStep(bytes.length);
   }
 
-  async init(onProgress, onModelState) {
+  async init(onProgress, onModelState, assetBase = './assets', loadPhrase = true) {
     onProgress?.(5, 'Компиляция Rust WebAssembly...');
-    const resp = await fetch('./assets/tolk.wasm');
+    const resp = await fetch(`${assetBase}/tolk.wasm`);
     const wasmBytes = await resp.arrayBuffer();
     const { instance } = await WebAssembly.instantiate(wasmBytes, {});
     this.w = instance.exports;
@@ -72,12 +72,12 @@ export class TolkWasmEngine {
     this.w.wasm_init();
 
     const fastFiles = [
-      [3, './assets/ru_dict_nat.bin', 'Русский словарь (115K)...', 24, null],
-      [1, './assets/ru_core_nat.bin', 'RuCore v3 (3.5 МБ)...', 56, 'rucore'],
-      [5, './assets/ru_eyo_nat.bin', 'База ё-фикатора (3 641 слово)...', 66, null],
-      [6, './assets/ru_guard.bin', 'RuGuard INT8 (512 КиБ)...', 72, 'guard'],
-      [8, './assets/en_dict_nat.bin', 'Английский словарь (45K)...', 84, null],
-      [7, './assets/en_core_nat.bin', 'EnCore v1 (545 КБ)...', 96, 'encore'],
+      [3, `${assetBase}/ru_dict_nat.bin`, 'Русский словарь (115K)...', 24, null],
+      [1, `${assetBase}/ru_core_nat.bin`, 'RuCore v3 (3.5 МБ)...', 56, 'rucore'],
+      [5, `${assetBase}/ru_eyo_nat.bin`, 'База ё-фикатора (3 641 слово)...', 66, null],
+      [6, `${assetBase}/ru_guard.bin`, 'RuGuard INT8 (512 КиБ)...', 72, 'guard'],
+      [8, `${assetBase}/en_dict_nat.bin`, 'Английский словарь (45K)...', 84, null],
+      [7, `${assetBase}/en_core_nat.bin`, 'EnCore v1 (545 КБ)...', 96, 'encore'],
     ];
     for (const [kind, url, label, pct, tag] of fastFiles) {
       onProgress?.(pct, label);
@@ -86,10 +86,14 @@ export class TolkWasmEngine {
     }
     this.syncOptions();
     this.ready = true;
+    if (!loadPhrase) {
+      onProgress?.(100, 'Ядро Tolk готово · 0 Б в сеть');
+      return;
+    }
     onModelState?.('ruphrase', 'loading');
     onProgress?.(100, 'Ядро готово · загружаю RuPhrase v3 (15.8 МБ)...');
 
-    this.loadBlob(2, './assets/ru_phrase_nat.bin').then(() => {
+    this.loadBlob(2, `${assetBase}/ru_phrase_nat.bin`).then(() => {
       this.phraseReady = true;
       onModelState?.('ruphrase', 'ready');
       onProgress?.(100, '4 нейросети активны · 0 Б в сеть');

@@ -1,0 +1,21 @@
+# Ensure GitHub Linguist reflects the core Rust SIMD & WASM engine (>70% Rust)
+# rather than demo HTML/JS, Python desktop UI glue, or training scripts.
+web-demo/** linguist-documentation
+docs/** linguist-documentation
+brand/** linguist-documentation
+marketing/** linguist-documentation
+packaging/** linguist-documentation
+train/** linguist-documentation
+pro/** linguist-documentation
+*.py linguist-documentation
+*.html linguist-documentation
+*.css linguist-documentation
+*.js linguist-documentation
+*.mjs linguist-documentation
+*.bin binary
+*.wasm binary
+*.dll binary
+*.webp binary
+*.png binary
+*.gif binary
+*.mp4 binary

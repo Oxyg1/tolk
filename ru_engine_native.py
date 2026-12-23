@@ -13,7 +13,7 @@ SECRET_RE = re.compile(
     r'(?:пин|pin|парол\w*|pass\w*|код|code|cvv|cvc|карт\w*|токен|token|ключ|key|секрет|secret)'
     r'(?:\s+[а-яёa-z_-]{1,16}){0,3}\s*[:=\-]?\s*\S*\d{3,}'
     r'|\b(?:\d[ -]?){13,19}\b'
-    r'|\b(?:sk-[a-zA-Z0-9]{16,}|ghp_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,})\b',
+    r'|\b(?:sk-(?:proj-|ant-)?[a-zA-Z0-9_\-]{16,}|sk_(?:live|test)_[a-zA-Z0-9]{16,}|gh[ps]_[a-zA-Z0-9]{20,}|hf_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_\-]{20,}|AKIA[0-9A-Z]{16})\b',
     re.IGNORECASE,
 )
 
@@ -96,6 +96,7 @@ class NativeRussianEngine:
         self.engine_dir = engine_dir
         self.pro_path = engine_dir / 'ru_phrase_pro.bin'
         self.pro_available = self.pro_path.exists()
+        self.pro_size_mb = (self.pro_path.stat().st_size / 1048576.0) if self.pro_available else 0.0
         self.pro_loaded = False
         self.pro_active = False
         self._load_user()

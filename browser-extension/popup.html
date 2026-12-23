@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:296px;padding:18px;background:#14100E;color:#F2EDE6;font:400 13.5px/1.4 'Segoe UI',system-ui,sans-serif}
+.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:8px;font:700 16px/1 'Segoe UI',sans-serif;letter-spacing:0.04em}
+.pill{padding:4px 9px;border-radius:999px;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.45);color:#5EEAD4;font:600 11px/1 monospace}
+.row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:#1D1714;border:1px solid #352B25;cursor:pointer}
+.row span{font-weight:500}
+.row small{display:block;color:#9A8D82;font-size:11.5px}
+input[type=checkbox]{width:18px;height:18px;accent-color:#F4562F;cursor:pointer}
+.ft{margin-top:10px;padding-top:10px;border-top:1px solid #2D2520;font-size:11.5px;color:#9A8D82;display:flex;justify-content:space-between}
+.ft a{color:#F4562F;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div class="brand">
+    <svg viewBox="0 0 256 256" width="20" height="20"><rect x="20" y="20" width="216" height="60" rx="16" fill="#F2EDE6"/><rect x="98" y="100" width="60" height="136" rx="16" fill="#F2EDE6"/><circle cx="206" cy="206" r="28" fill="#F4562F"/></svg>
+    <span>TOLK</span>
+  </div>
+  <span class="pill">0 Б в сеть</span>
+</div>
+<label class="row"><div><span>Включить Tolk</span><small>Локальный Rust WASM</small></div><input id="enabled" type="checkbox" checked></label>
+<label class="row"><div><span>Автофикс опечаток</span><small>Backspace откатывает правку</small></div><input id="autofix" type="checkbox" checked></label>
+<label class="row"><div><span>Раскладка EN ↔ RU</span><small>ghbdtn → привет</small></div><input id="layout" type="checkbox" checked></label>
+<label class="row"><div><span>Enter Guard</span><small>Удерживает API-ключи и PIN</small></div><input id="guard" type="checkbox" checked></label>
+<div class="ft"><span>Rust WASM · 100% оффлайн</span><a href="https://github.com/Oxyg1/tolk" target="_blank">GitHub</a></div>
+<script src="popup.js"></script>
+</body>
+</html>

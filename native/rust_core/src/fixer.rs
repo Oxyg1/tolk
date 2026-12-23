@@ -1443,7 +1443,7 @@ impl RuEngine {
             if let Some(res) = self.check_eyo(prefix_before, &raw_low) { return Some(res); }
             return None;
         }
-        let ranked = self.rank_typos(prefix_before, &low);
+        let mut ranked = self.rank_typos(prefix_before, &low);
         if self.is_productive_diminutive(&low) {
             if let Some(best) = ranked.first() {
                 if ((best.edit < 1.5 || best.word.contains(' ')) && best.probability < 0.92)
@@ -1454,6 +1454,11 @@ impl RuEngine {
             }
         }
         let mut chosen = crate::rank::choose(&ranked);
+        if chosen.is_none() && self.use_pro && self.phrase_pro.is_some()
+            && !self.is_productive_diminutive(&low)
+        {
+            chosen = self.resolve_abstention(prefix_before, &low, &mut ranked);
+        }
         if track_ambig {
             self.cur_ambig = crate::right_ctx::build_pending(prefix_before, &low, &ranked, &chosen);
         }

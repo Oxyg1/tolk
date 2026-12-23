@@ -131,11 +131,56 @@ impl<'a> Cursor<'a> {
         self.pos += bytes;
         Some(out)
     }
-    fn read_qmat(&mut self, rows: usize, cols: usize) -> Option<QMat> {
+    fn read_u8(&mut self) -> Option<u8> {
+        if self.pos >= self.buf.len() { return None; }
+        let v = self.buf[self.pos];
+        self.pos += 1;
+        Some(v)
+    }
+    fn read_qmat(&mut self, rows: usize, cols: usize, packed: bool) -> Option<QMat> {
         let qlen = rows * cols;
-        if self.pos + qlen > self.buf.len() { return None; }
-        let q: Vec<i8> = self.buf[self.pos..self.pos + qlen].iter().map(|&b| b as i8).collect();
-        self.pos += qlen;
+        let bpw = if packed { self.read_u8()? } else { 8 };
+        let q: Vec<i8> = match bpw {
+            8 => {
+                if self.pos + qlen > self.buf.len() { return None; }
+                let v = self.buf[self.pos..self.pos + qlen].iter().map(|&b| b as i8).collect();
+                self.pos += qlen;
+                v
+            }
+            6 => {
+                let nbytes = (qlen * 6 + 7) / 8;
+                if self.pos + nbytes > self.buf.len() { return None; }
+                let src = &self.buf[self.pos..self.pos + nbytes];
+                self.pos += nbytes;
+                let mut v = Vec::with_capacity(qlen);
+                let mut bit = 0usize;
+                for _ in 0..qlen {
+                    let bi = bit >> 3;
+                    let sh = bit & 7;
+                    let raw = (src[bi] as u16) | ((*src.get(bi + 1).unwrap_or(&0) as u16) << 8);
+                    v.push((((raw >> sh) & 63) as i8) - 31);
+                    bit += 6;
+                }
+                v
+            }
+            5 => {
+                let nbytes = (qlen * 5 + 7) / 8;
+                if self.pos + nbytes > self.buf.len() { return None; }
+                let src = &self.buf[self.pos..self.pos + nbytes];
+                self.pos += nbytes;
+                let mut v = Vec::with_capacity(qlen);
+                let mut bit = 0usize;
+                for _ in 0..qlen {
+                    let bi = bit >> 3;
+                    let sh = bit & 7;
+                    let raw = (src[bi] as u16) | ((*src.get(bi + 1).unwrap_or(&0) as u16) << 8);
+                    v.push((((raw >> sh) & 31) as i8) - 15);
+                    bit += 5;
+                }
+                v
+            }
+            _ => return None,
+        };
         let s = self.read_f32_vec(rows)?;
         Some(QMat { rows, cols, q, s })
     }
@@ -166,6 +211,14 @@ fn apply_rope_head(vec: &mut [f32], cos: &[f32], sin: &[f32]) {
 
 impl Transformer {
     pub fn load(bytes: &[u8], expected_magic: &[u8; 4]) -> Option<Self> {
+        Self::load_inner(bytes, expected_magic, false)
+    }
+
+    pub fn load_packed(bytes: &[u8], expected_magic: &[u8; 4]) -> Option<Self> {
+        Self::load_inner(bytes, expected_magic, true)
+    }
+
+    fn load_inner(bytes: &[u8], expected_magic: &[u8; 4], packed: bool) -> Option<Self> {
         if bytes.len() < 32 || &bytes[0..4] != expected_magic { return None; }
         let mut cur = Cursor::new(&bytes[4..]);
         let n_layers = cur.read_u32()? as usize;
@@ -179,17 +232,17 @@ impl Transformer {
         let vocab_raw = String::from_utf8(cur.buf[cur.pos..cur.pos + vocab_blen].to_vec()).ok()?;
         cur.pos += vocab_blen;
 
-        let tok = cur.read_qmat(vocab_size, d_model)?;
+        let tok = cur.read_qmat(vocab_size, d_model, packed)?;
         let mut blocks = Vec::with_capacity(n_layers);
         for _ in 0..n_layers {
             blocks.push(Block {
                 n1: cur.read_f32_vec(d_model)?,
-                qkv: cur.read_qmat(3 * d_model, d_model)?,
-                proj: cur.read_qmat(d_model, d_model)?,
+                qkv: cur.read_qmat(3 * d_model, d_model, packed)?,
+                proj: cur.read_qmat(d_model, d_model, packed)?,
                 n2: cur.read_f32_vec(d_model)?,
-                w_gate: cur.read_qmat(d_ff, d_model)?,
-                w_up: cur.read_qmat(d_ff, d_model)?,
-                w_down: cur.read_qmat(d_model, d_ff)?,
+                w_gate: cur.read_qmat(d_ff, d_model, packed)?,
+                w_up: cur.read_qmat(d_ff, d_model, packed)?,
+                w_down: cur.read_qmat(d_model, d_ff, packed)?,
             });
         }
         let norm_f = cur.read_f32_vec(d_model)?;
@@ -357,4 +410,54 @@ pub fn log_softmax(logits: &[f32], out: &mut [f32]) {
     for &v in logits { s += (v - m).exp(); }
     let lse = m + s.ln();
     for i in 0..logits.len() { out[i] = logits[i] - lse; }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nrp3_unpack_6bit_and_5bit_exact() {
+        // Test 6-bit (-31..=31) roundtrip
+        let vals6: Vec<i8> = (-31..=31).cycle().take(16).collect();
+        let mut packed6 = vec![6u8];
+        let mut acc: u32 = 0;
+        let mut bits = 0u32;
+        for &v in &vals6 {
+            acc |= ((v + 31) as u32) << bits;
+            bits += 6;
+            while bits >= 8 {
+                packed6.push((acc & 0xFF) as u8);
+                acc >>= 8;
+                bits -= 8;
+            }
+        }
+        if bits > 0 { packed6.push(acc as u8); }
+        for _ in 0..4 { packed6.extend_from_slice(&1.5f32.to_le_bytes()); }
+        let mut cur = Cursor::new(&packed6);
+        let qm6 = cur.read_qmat(4, 4, true).expect("q6 decode");
+        assert_eq!(qm6.q, vals6);
+        assert_eq!(qm6.s, vec![1.5; 4]);
+
+        // Test 5-bit (-15..=15) roundtrip
+        let vals5: Vec<i8> = (-15..=15).cycle().take(16).collect();
+        let mut packed5 = vec![5u8];
+        let (mut acc, mut bits) = (0u32, 0u32);
+        for &v in &vals5 {
+            acc |= ((v + 15) as u32) << bits;
+            bits += 5;
+            while bits >= 8 {
+                packed5.push((acc & 0xFF) as u8);
+                acc >>= 8;
+                bits -= 8;
+            }
+        }
+        if bits > 0 { packed5.push(acc as u8); }
+        for _ in 0..4 { packed5.extend_from_slice(&0.25f32.to_le_bytes()); }
+        let mut cur5 = Cursor::new(&packed5);
+        let qm5 = cur5.read_qmat(4, 4, true).expect("q5 decode");
+        assert_eq!(qm5.q, vals5);
+        assert_eq!(qm5.s, vec![0.25; 4]);
+    }
 }

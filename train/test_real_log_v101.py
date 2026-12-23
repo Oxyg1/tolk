@@ -47,7 +47,7 @@ for desc, ctx, w, exp in checks:
         ru.on_char(ch)
     fx = ru.on_char(' ').get('fix')
     got = fx['newWord'] if fx else None
-    passed = (got == exp) or (got and got.replace('ё', 'е') == exp.replace('ё', 'е'))
+    passed = bool((got == exp) or (got and got.replace('ё', 'е') == exp.replace('ё', 'е')))
     ok2 += int(passed)
     print(f'  {desc:<48} -> {str(got):<16} {"OK" if passed else "FAIL"}')
 

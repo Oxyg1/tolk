@@ -26,7 +26,8 @@ pub struct BpePhrase {
 impl BpePhrase {
     #[allow(dead_code)]
     pub fn load_bytes(raw: &[u8]) -> Option<Self> {
-        let model = Transformer::load(raw, b"NRP2")?;
+        let model = Transformer::load_packed(raw, b"NRP3")
+            .or_else(|| Transformer::load(raw, b"NRP2"))?;
         let (v_part, m_part) = model.vocab_raw.split_once("\n---MERGES---\n")?;
         let vocab: Vec<String> = v_part.split('\n').map(|s| s.to_string()).collect();
         let mut tok2id = HashMap::with_capacity(vocab.len());

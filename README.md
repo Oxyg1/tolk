@@ -1,65 +1,112 @@
 <p align="center">
-  <img src="brand/banners/tolk-og-1200x630.png" alt="Tolk — Локальная русско-английская нейро-клавиатура" width="100%" />
+  <img src="marketing/social-preview-1280x640.png" alt="Tolk: Local RU+EN Neural Keyboard in Rust AVX2 and WebAssembly" width="100%" />
 </p>
-
-# Tolk.
-
-**100% локальная русско-английская нейро-клавиатура для Windows 10/11 и браузера (WebAssembly).**
-Ноль облачных запросов, ноль телеметрии, ноль `Node.js` — 4 собственные INT8-нейросети, скомпилированные в нативный **Rust SIMD (`380 КБ`)** и **WebAssembly (`325 КБ`)**.
-
-> Вдохновлено проектом [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard), полностью переосмыслено и обучено с нуля под сложную морфологию, раскладки и сленг русского языка (+ свой компактный английский трансформер).
-
----
-
-
-## Живое демо (100% локально)
 
 <p align="center">
-  <img src="docs/tolk-readme-demo.gif" alt="Tolk live typing, layout switch, Tab phrases, and Enter Guard" width="90%" />
+  <b>English</b> · <a href="README.ru.md">🇷🇺 Русская версия</a> ·
+  <a href="https://huggingface.co/spaces/Pulse114/tolk">Live Browser Demo (WASM)</a> ·
+  <a href="https://github.com/Oxyg1/tolk/releases/latest">Download Windows</a> ·
+  <a href="QUALITY.md">Benchmarks (QUALITY.md)</a>
 </p>
 
-> **Попробовать прямо в браузере (325 КБ WASM):** [huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk) · **Скачать для Windows 10/11:** [GitHub Releases (Tolk v1.0.0)](https://github.com/Oxyg1/tolk/releases/latest)
+# Tolk
 
-## Что умеет Tolk
+**100% local Russian + English neural keyboard for Windows 10/11 and the browser (WebAssembly).**
+Zero cloud APIs, zero telemetry, zero Node.js — 4 custom-trained INT8 neural networks running directly on CPU via native **Rust AVX2** (`tolk_core.dll`) and **WebAssembly** (`tolk.wasm`).
 
-- **Умный автофикс опечаток (`0.3 мс`)**: 1–2 ошибки с учётом физики раскладок `ЙЦУКЕН` / `QWERTY`, слипшиеся пробелы (`какдела → как дела`), контекстный `-тся / -ться` (`100%` точность), мгновенная отмена по `Backspace` с обучением личного словаря.
-- **Нейро-раскладка EN ↔ RU (убийца Punto Switcher)**: `ghbdtn rfr ltkf → привет как дела` на лету без поломки английского и кода (`0.00%` ложных на английском) + конвертация целой строки/выделения по **`Ctrl+Shift+L`** или **`Pause`** с сохранением URL и `@mentions`.
-- **Фразовое автодополнение по `Tab`**: предсказывает концовки слов и 2–3 слова вперёд (`доброе → утро`, `на самом → деле`, `see you tomor → row`).
-- **Контекстный ё-фикатор и грамматика**: 3 641 безусловная форма `ё` + различение `всё хорошо` vs `все люди` нейросетью `RuPhrase v3`; `одеть куртку → надеть куртку` (не трогая `одеть ребёнка`), `избирательная компания → кампания`, дефисы (`что-то`, `по-моему`, `всё-таки`, `прийти`, `не был`).
-- **Enter Guard и App Guard**: удерживает случайную отправку PIN-кодов, паролей, карт, API-ключей (`sk-`, `ghp_`, `AIza`) и грубости; автоматически ставит паузу в терминалах, IDE и полях пароля.
-- **Живая RGB-подсветка (OpenRGB SDK + виртуальная карта)**: подсвечивает топ-3 предсказанные клавиши оранжевым, `Tab` зелёным, `Enter Guard` красным.
+> Inspired by [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard), completely re-engineered and trained from scratch in Rust for Russian morphology, keyboard physics, mixed EN/RU coding workflows, and local secret protection.
 
 ---
 
-## Сравнение (5 900 автотестов)
+## See It in 12 Seconds
 
-| Возможность | **Tolk (Rust SIMD)** | Punto Switcher | Автозамена Windows 11 |
+<p align="center">
+  <img src="docs/tolk-readme-demo.gif" alt="Tolk live typo fix, EN/RU layout switch, Tab phrase completion, and Enter Guard" width="90%" />
+</p>
+
+> **Try it in your browser right now (0 external requests, self-hosted fonts + Rust WASM):** [huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)
+
+---
+
+## Why Developers & Fast Typists Use Tolk
+
+- **Neural Typo & Space-Shift Repair (`~1.2 ms` CPU):** fixes 1–2 edit typos (`препятвсия -> препятствия`), merged words (`какдела -> как дела`), shifted spaces (`он не знае тгде -> он не знает где`), and contextual Russian grammar (`-тся/-ться`, `всё/все`, `одеть/надеть`). One `Backspace` reverts any fix and teaches your local dictionary.
+- **Open-Source Punto Switcher Replacement (`0.00%` EN false switches):** converts `ghbdtn rfr ltkf -> привет как дела` on the fly without breaking `git commit`, `docker`, URLs, or `@mentions`. Convert any full line or selection via `Ctrl+Shift+L` or `Pause`.
+- **Tab Phrase Completion:** predicts word endings and 2–3 words ahead (`доброе -> утро`, `на самом -> деле`, `see you tomor -> row`).
+- **Enter Guard & App Guard (Local DLP):** blocks accidental `Enter` when your input contains API keys (`sk-`, `ghp_`, `AIza`), PINs, passwords, or card numbers, and auto-pauses in password fields (`UIA CurrentIsPassword`), terminals, and IDEs.
+- **Live OpenRGB Key Prediction:** lights up the top-3 predicted next keys in orange, `Tab` in green when a phrase is ready, and flashes `Enter` red when Enter Guard intercepts a secret.
+- **Built-In Shareable Stats Card:** export a local `1200×630` PNG snapshot of your typos fixed, layouts saved, and secrets held directly from Settings (`Карточка PNG`).
+
+---
+
+## Verify 0 Bytes Sent to Network in 30 Seconds
+
+Any keyboard tool deserves zero blind trust. Block `Tolk.exe` outbound in Windows Firewall with one PowerShell command:
+
+```powershell
+New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Program "C:\Tolk\Tolk.exe" -Action Block
+```
+
+Every feature (neural autofix, layout switching, Tab phrases, Enter Guard, OpenRGB) continues working identically with zero errors. See [`SECURITY.md`](SECURITY.md) for the full local data perimeter.
+
+---
+
+## Install on Windows 10/11 (x64, AVX2+)
+
+### Option 1: Portable ZIP (Recommended — No Admin Required)
+Download `Tolk-Windows-x64.zip` from [GitHub Releases](https://github.com/Oxyg1/tolk/releases/latest), unzip, and run `Tolk\Tolk.exe`.
+Optional **Tolk Pro** BPE pack (`Tolk-Pro-Model-v5.zip`): drop `ru_phrase_pro.bin` into `Tolk\engine\` and enable **Модель Pro** in Settings.
+
+### Option 2: WinGet / Scoop Manifests
+Ready-to-submit manifests live in [`packaging/winget/Oxyg1.Tolk.yaml`](packaging/winget/Oxyg1.Tolk.yaml) and [`packaging/scoop/tolk.json`](packaging/scoop/tolk.json).
+
+### Option 3: Build from Source
+```powershell
+cd native/rust_core
+$env:RUSTFLAGS = "-C target-cpu=x86-64-v3"
+cargo build --release --lib
+cd ../..
+python build_release.py
+```
+
+---
+
+## Reproducible Benchmarks (Held-Out Tests)
+
+Full methodology, negative controls, and known weak spots live in [`QUALITY.md`](QUALITY.md).
+
+| Capability | **Tolk (Rust AVX2)** | Punto Switcher | Windows 11 Autocorrect |
 |---|---|---|---|
-| 100% оффлайн + открытый код | **Да (0 байт в сеть)** | Закрытый код | Телеметрия ОС |
-| Нейро-автофикс опечаток + правый контекст | **96.6% recall / 97.4% prec** (сложные 2-edit: **83.7% / 92.2%**, два пропуска **76.0%**) | Нет | Базовый словарь |
-| Склеенные пробелы (`какдела → как дела`, 800) | **95.0% recall / 97.3% prec** (включая пунктуацию `, . ! ? ; :`) | Нет | Нет |
-| Сдвиг и разрыв пробела (`знае тгде`, `дум аю`, 600) | **97.0% recall / 0.00% FP** (`0/2 052` пар) | Нет | Нет |
-| Ложные правки на чистом тексте / сленге / IT / мате | **0.00%** (`0/2904` реальных ложных) | Часто ломает код | Постоянно меняет слова |
-| Нейро-раскладка `ghbdtn → привет` | **100.0% (`250/250`, 0% EN FP)** | Есть | Нет |
-| Контекст `-тся/-ться` и `всё/все` | **`-тся`: 91.5% / 100%** · **`всё`: 72.0% / 0 FP** (`0/491`) | Нет | Нет |
-| Предсказание фраз `Tab` + Enter Guard | **Да (`p50 = 1.2 мс`, Guard `80.4% / 0% FP`)** | Нет | Нет |
+| 100% offline & open-source | **Yes (0 bytes to network)** | Closed source | OS telemetry |
+| Typo repair (2,000 held-out + right context, Pro v5) | **97.70% recall / 97.99% prec** (`0` regressions) | No | Basic dictionary |
+| Typo repair (3,000 held-out typos, Pro v5) | **96.43% recall / 96.95% prec** | No | Basic dictionary |
+| Hard double typos (1,600 long words, Pro v5) | **88.56% recall / 93.04% prec** | No | No |
+| Merged words (`какдела -> как дела`, 800) | **95.88% recall / 97.46% prec** | No | No |
+| Shifted & split spaces (`знае тгде`, `дум аю`, 600) | **96.0% recall / 0.00% FP** (`0/2,052`) | No | No |
+| False edits on clean RU / IT / slang text | **0.00%** | Frequently breaks code | Frequent misfires |
+| EN↔RU layout switch (`ghbdtn -> привет`) | **100.0% (`250/250`, 0% EN FP)** | Yes | No |
+| Contextual `-тся/-ться` and `всё/все` | **`-тся`: 91.5% / 100% · `всё`: 72.0% / 0 FP** | No | No |
+| Tab phrase prediction + Enter Guard | **Yes (`KSR 12.62%`, `p50 1.26 ms`, Guard 0% FP)** | No | No |
 
 ---
 
-## Архитектура (100% свои веса)
+## Model Architecture (100% Custom-Trained Weights)
 
-| Модель | Назначение | Архитектура | Вес (INT8) | Задержка CPU |
+| Model | Role | Architecture | Weight File | CPU Latency |
 |---|---|---|---|---|
-| **RuCore v3** | RU посимвольный автофикс и скоринг | 8-layer SwiGLU + RoPE (`3.55M`, `val_bpc 1.747`) | `3.54 МБ` | `0.3–1.2 мс` |
-| **RuPhrase v3** *(Standard)* | RU фразы 2–3 слова + ранжировщик `rank.rs` + PU-модель `vsyo.rs` | 6-layer SwiGLU + RoPE (`15.3M`, 42K с `ё`) | `15.8 МБ` | `1.2 мс` |
-| **RuPhrase v4 Pro** *(отдельный пакет)* | RU 24K-BPE трансформер (**0% `<UNK>`**, корпус 823 МБ, контекст 96) | 8-layer SwiGLU + RoPE (`23.4M`, `val_v3 53.6`) | `23.2 МБ` | `1.3–1.5 мс` |
-| **RuGuard** | RU фильтр грубости + секреты | 524K-dim hashed 3/4-gram INT8 | `512 КБ` | `< 0.1 мс` |
-| **EnCore v1** | EN автодополнение и QWERTY автофикс | 5-layer SwiGLU + RoPE (`536K`) | `545 КБ` | `0.6–0.8 мс` |
+| **RuCore v3** | RU char-level typo scoring & next-key | 8-layer SwiGLU + RoPE (`3.55M`) | `3.54 MB` INT8 | `0.3–1.2 ms` |
+| **RuPhrase v3** *(Standard)* | RU phrases (2–3 words) + `rank.rs` + `vsyo.rs` | 6-layer SwiGLU + RoPE (`15.3M`, 42K vocab) | `15.8 MB` INT8 | `1.2 ms` |
+| **RuPhrase Pro v5** *(Optional pack)* | RU 24K-BPE transformer (**0% `<UNK>`**, ctx 96) | 8-layer SwiGLU + RoPE (`23.4M`, EMA + Q6-QAT) | **`17.66 MB` NRP3 (−24%)** | `1.26 ms` |
+| **RuGuard** | RU rudeness & secret guard | 524K-dim hashed 3/4-gram INT8 | `512 KB` | `< 0.1 ms` |
+| **EnCore v1** | EN completion & QWERTY autofix | 5-layer SwiGLU + RoPE (`536K`) | `545 KB` | `0.6–0.8 ms` |
+
+Native Rust engine: `tolk_core.dll` (`686 KB`, x86-64-v3 AVX2) and `tolk.wasm` (`657.6 KB` raw / **`208.8 KB` gzipped**).
+Cross-platform offline **Chrome / Edge / Brave MV3 Extension** (`5.05 MB`, zero network permissions): see [`browser-extension/README.md`](browser-extension/README.md).
 
 ---
 
-## Быстрый старт
+## Contributing & License
 
-- **Windows 10/11 (x64, AVX2+)**: распакуй `release/Tolk-Windows-x64.zip` и запусти `Tolk/Tolk.exe` (чексуммы в `release/SHA256SUMS.txt`).
-- **Попробовать в браузере (WASM)**: открой папку `web-demo/` через любой статический сервер (`python -m http.server 8765 -d web-demo`).
-- **Пересобрать релиз из исходников**: `python build_release.py`
+- Contributions welcome! See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+- Security & local perimeter: [`SECURITY.md`](SECURITY.md).
+- License: [`LICENSE`](LICENSE) (MIT).

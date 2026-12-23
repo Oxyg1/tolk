@@ -1,0 +1,28 @@
+{
+  "version": "1.1.0",
+  "description": "100% local RU+EN neural keyboard for Windows (4 INT8 Rust models, Enter Guard, OpenRGB, 0 bytes to network).",
+  "homepage": "https://github.com/Oxyg1/tolk",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Oxyg1/tolk/releases/download/v1.1.0/Tolk-Windows-x64.zip",
+      "hash": "b58a0df4e5ca840d0032fff18d52038102c4652ac6b4ffd5e53c6fad3a8a221b",
+      "extract_dir": "Tolk"
+    }
+  },
+  "bin": "Tolk.exe",
+  "shortcuts": [
+    [
+      "Tolk.exe",
+      "Tolk"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/Oxyg1/tolk/releases/download/v$version/Tolk-Windows-x64.zip"
+      }
+    }
+  }
+}

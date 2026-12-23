@@ -1,11 +1,32 @@
 # Security & Privacy Policy
 
-Tolk runs a Windows low-level keyboard hook (`WH_KEYBOARD_LL`) solely to deliver local autocomplete, typo fixing, layout switching, and Enter Guard.
+Tolk uses a Windows low-level keyboard hook (`WH_KEYBOARD_LL`) solely to deliver local neural autocomplete, typo fixing, EN/RU layout switching, and Enter Guard secret protection.
 
-## Zero Network Guarantee
-- **0 bytes sent to any server**: Tolk never makes outbound HTTP, HTTPS, DNS, or telemetry calls.
-- **No cloud API keys**: all 4 neural models (`RuCore v2`, `RuPhrase v2`, `EnCore v1`, `RuGuard`) run locally on CPU via `tolk_core.dll` (Windows) or `tolk.wasm` (browser).
-- **Password & Secret Safety**:
-  - `AppGuard` automatically pauses in password fields (`UIA CurrentIsPassword`), terminals (`cmd`, `powershell`, `wt`), password managers (`1Password`, `Bitwarden`, `KeePass`), and IDEs.
-  - `Enter Guard` blocks accidental sending of PINs, passwords, card numbers, and API keys (`sk-`, `ghp_`, `AIza`).
-- **Verifiable Builds**: every release ships with `SHA256SUMS.txt` and full reproducible source (`python build_release.py`).
+## Zero Network Guarantee (Verify in 30 Seconds)
+
+Any keyboard utility deserves skepticism. Tolk makes **0 outbound HTTP, HTTPS, DNS, WebSocket, or telemetry requests** from both the Windows app and the WebAssembly demo.
+
+Verify this yourself on Windows by blocking `Tolk.exe` in Windows Firewall:
+
+```powershell
+New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Program "C:\Tolk\Tolk.exe" -Action Block
+```
+
+Tolk continues operating at 100% capability (autofix, layout switch, Tab phrase completion, Enter Guard, OpenRGB) with zero errors.
+
+## Local Data Perimeter
+
+- **All neural weights run locally on CPU** via `tolk_core.dll` (AVX2 Rust) or `tolk.wasm` (browser).
+- **No cloud API keys, no account, no analytics**.
+- **Personal dictionary & local memory** stay strictly in `%APPDATA%\Tolk` (or your portable folder) and can be cleared with one click in Settings.
+- **No keylogging**: Tolk keeps only a short rolling context window in RAM (cleared on `Enter`, window switch, click, or idle) and never writes raw keystrokes to disk.
+
+## Password & Secret Protection
+
+- **`AppGuard`** automatically pauses Tolk in Windows UIA password fields (`CurrentIsPassword`), terminals (`cmd`, `powershell`, `wt`, `mintty`), password managers (`1Password`, `Bitwarden`, `KeePass`), and configured IDEs.
+- **`Enter Guard`** intercepts `Enter` locally when the current buffer matches PINs, passwords, card numbers, or API keys (`sk-`, `ghp_`, `AIza`, etc.) and requires a double-Enter confirmation within the hold window.
+
+## Reproducible Builds & Reporting Vulnerabilities
+
+Every official release ships with `SHA256SUMS.txt` and full source code (`python build_release.py`).
+If you discover a security or privacy issue, please report it privately via **GitHub Security Advisories** (`Security -> Advisories -> Report a vulnerability`) rather than opening a public issue.
