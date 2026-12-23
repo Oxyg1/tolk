@@ -288,20 +288,16 @@ function handleEnter() {
   look();
 }
 
-function drawKeycap(x, y, w, h, u, fillTop, fillBot, stroke, glowCol, glowAmt, pressAmt = 0) {
+function drawKeycap(x, y, w, h, u, fillTop, fillBot, stroke, activeAmt, pressAmt = 0) {
   const r = u * 0.17;
   const dy = pressAmt * u * 0.055;
   g.save();
-  // Tactile keycap base skirt shadow (gives real mechanical key depth)
-  g.fillStyle = '#0c0907';
+  // Crisp mechanical key base skirt (matte depth, zero glow)
+  g.fillStyle = '#0a0807';
   g.beginPath();
   g.roundRect(x, y + u * 0.065, w, h, r);
   g.fill();
 
-  if (glowAmt > 0.05) {
-    g.shadowColor = glowCol;
-    g.shadowBlur = 22 * glowAmt;
-  }
   const grad = g.createLinearGradient(x, y + dy, x, y + dy + h);
   grad.addColorStop(0, fillTop);
   grad.addColorStop(1, fillBot);
@@ -311,27 +307,22 @@ function drawKeycap(x, y, w, h, u, fillTop, fillBot, stroke, glowCol, glowAmt, p
   g.beginPath();
   g.roundRect(x, y + dy, w, h, r);
   g.fill();
-  g.shadowBlur = 0;
   g.stroke();
 
-  // Subtle top-edge chamfer highlight (anodized hardware sheen)
-  g.strokeStyle = `rgba(255, 245, 235, ${0.07 + 0.14 * glowAmt})`;
-  g.lineWidth = Math.max(0.8, u * 0.015);
+  // Crisp top chamfer hairline (anodized aluminum edge)
+  g.strokeStyle = `rgba(255, 245, 235, ${0.06 + 0.12 * activeAmt})`;
+  g.lineWidth = Math.max(0.8, u * 0.014);
   g.beginPath();
-  g.moveTo(x + r * 0.9, y + dy + u * 0.025);
-  g.lineTo(x + w - r * 0.9, y + dy + u * 0.025);
+  g.moveTo(x + r * 0.9, y + dy + u * 0.024);
+  g.lineTo(x + w - r * 0.9, y + dy + u * 0.024);
   g.stroke();
   g.restore();
   return dy;
 }
 
-function drawSmoothSpline(pts, u, col, lw, glowCol, glowBlur, dash = [], limit = 1) {
+function drawSmoothSpline(pts, u, col, lw, dash = [], limit = 1) {
   const count = Math.max(2, Math.floor(pts.length * Math.max(0.02, Math.min(1, limit))));
   g.save();
-  if (glowBlur > 0) {
-    g.shadowColor = glowCol;
-    g.shadowBlur = glowBlur;
-  }
   g.strokeStyle = col;
   g.lineWidth = lw;
   g.lineJoin = 'round';
@@ -393,22 +384,15 @@ function draw(now) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
 
-  // Subtle calm studio overhead wash
+  // Tactile TAB & ENTER sculpted hardware keys (pure matte, zero glow)
   const breathe = calm ? 0.5 : (0.5 + 0.5 * Math.sin(now * 0.0014));
-  const bg = g.createRadialGradient(W * 0.5, 0, 0, W * 0.5, H * 0.75, W * 0.68);
-  bg.addColorStop(0, `rgba(244, 86, 47, ${(0.055 + 0.025 * breathe).toFixed(4)})`);
-  bg.addColorStop(1, 'rgba(18, 14, 12, 0)');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, W, H);
-
-  // Tactile TAB & ENTER sculpted hardware keys
-  const tabOn = sug ? (0.82 + 0.18 * breathe) : tabLit;
+  const tabOn = sug ? (0.88 + 0.12 * breathe) : tabLit;
   tabLit = damp(tabLit, 0, 4.5, dt);
   const tabDy = drawKeycap(
     TAB_KEY.x * u, TAB_KEY.y * u, TAB_KEY.w * u, TAB_KEY.h * u, u,
-    tabOn > 0.12 ? `rgba(52, 211, 153, ${0.32 + 0.62 * tabOn})` : '#241d19',
-    tabOn > 0.12 ? `rgba(20, 145, 100, ${0.38 + 0.55 * tabOn})` : '#171210',
-    tabOn > 0.12 ? '#4ade80' : '#352b25', '#34d399', tabOn, tabLit * 0.6
+    tabOn > 0.12 ? `rgba(52, 211, 153, ${0.32 + 0.64 * tabOn})` : '#241d19',
+    tabOn > 0.12 ? `rgba(22, 156, 108, ${0.38 + 0.56 * tabOn})` : '#171210',
+    tabOn > 0.12 ? '#4ade80' : '#352b25', tabOn, tabLit * 0.6
   );
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -420,13 +404,13 @@ function draw(now) {
     g.fillText('вставить', (TAB_KEY.x + TAB_KEY.w / 2) * u, (TAB_KEY.y + TAB_KEY.h * 0.70) * u + tabDy);
   }
 
-  const entOn = held ? (0.72 + 0.28 * Math.abs(Math.sin(now * 0.0055))) : guardFlash;
+  const entOn = held ? (0.76 + 0.24 * Math.abs(Math.sin(now * 0.0055))) : guardFlash;
   if (!held) guardFlash = damp(guardFlash, 0, 3.5, dt);
   const entDy = drawKeycap(
     ENTER_KEY.x * u, ENTER_KEY.y * u, ENTER_KEY.w * u, ENTER_KEY.h * u, u,
     entOn > 0.1 ? `rgba(244, 86, 47, ${0.35 + 0.62 * entOn})` : '#241d19',
     entOn > 0.1 ? `rgba(182, 46, 18, ${0.42 + 0.52 * entOn})` : '#171210',
-    entOn > 0.1 ? '#ff8b6b' : '#352b25', '#f4562f', entOn, held ? 0.4 : 0
+    entOn > 0.1 ? '#ff8b6b' : '#352b25', entOn, held ? 0.4 : 0
   );
   g.fillStyle = entOn > 0.45 ? '#100c0a' : (entOn > 0.1 ? '#ffd4c7' : '#8c7f74');
   g.font = `700 ${u * 0.20}px 'JetBrains Mono', monospace`;
@@ -457,7 +441,7 @@ function draw(now) {
     const borderCol = useOk
       ? `rgba(52, 211, 153, ${0.42 + 0.55 * k.okFlash})`
       : (h > 0.1 ? `rgba(255, 134, 96, ${0.35 + 0.65 * h})` : '#342a24');
-    const dy = drawKeycap(kx, ky, ks, ks, u, topCol, botCol, borderCol, useOk ? '#34d399' : '#f4562f', glowAmt, k.press);
+    const dy = drawKeycap(kx, ky, ks, ks, u, topCol, botCol, borderCol, glowAmt, k.press);
 
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -546,27 +530,28 @@ function draw(now) {
     if (fromTrace && ghostFade > 0.02) {
       drawSmoothSpline(
         fromTrace, u, `rgba(244, 86, 47, ${ghostFade.toFixed(3)})`,
-        Math.max(1.5, u * 0.032), 'transparent', 0, [5, 7], 1
+        Math.max(1.5, u * 0.032), [5, 7], 1
       );
     }
     const livePts = fromTrace
       ? trace.map((p, i) => [fromTrace[i][0] + (p[0] - fromTrace[i][0]) * e, fromTrace[i][1] + (p[1] - fromTrace[i][1]) * e])
       : trace;
     const isFixed = Boolean(fromTrace);
-    const outerCol = isFixed ? 'rgba(52, 211, 153, 0.28)' : 'rgba(242, 237, 230, 0.20)';
     const coreCol = isFixed ? '#34d399' : '#f2ede6';
-    drawSmoothSpline(livePts, u, outerCol, Math.max(5, u * 0.16), coreCol, 14, [], tipProg);
-    const tip = drawSmoothSpline(livePts, u, coreCol, Math.max(2.2, u * 0.068), coreCol, 8, [], tipProg);
+    // Crisp dark contrast under-stroke + razor-sharp solid vector line (zero glow)
+    drawSmoothSpline(livePts, u, 'rgba(18, 14, 12, 0.78)', Math.max(4.5, u * 0.115), [], tipProg);
+    const tip = drawSmoothSpline(livePts, u, coreCol, Math.max(2.2, u * 0.062), [], tipProg);
 
-    // Soft glowing head & subtle waypoint beads
+    // Crisp precision head marker & subtle waypoint nodes (no blur)
     if (tip) {
       g.save();
-      g.shadowColor = coreCol;
-      g.shadowBlur = 14;
       g.fillStyle = '#ffffff';
+      g.strokeStyle = '#120e0c';
+      g.lineWidth = Math.max(1.5, u * 0.032);
       g.beginPath();
-      g.arc(tip[0] * u, tip[1] * u, Math.max(3, u * 0.085), 0, Math.PI * 2);
+      g.arc(tip[0] * u, tip[1] * u, Math.max(3, u * 0.08), 0, Math.PI * 2);
       g.fill();
+      g.stroke();
       g.restore();
     }
     if (morph > 0.72 && traceNodes.length) {
