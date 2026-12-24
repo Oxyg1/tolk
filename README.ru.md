@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/Oxyg1/tolk/releases/latest">
-    <img src="https://img.shields.io/badge/Скачать_для_Windows-v1.1.1-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Скачать для Windows" />
+    <img src="https://img.shields.io/badge/Скачать_для_Windows-v1.2.1-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Скачать для Windows" />
   </a>
   <a href="https://huggingface.co/spaces/Pulse114/tolk">
     <img src="https://img.shields.io/badge/Живое_демо-в_браузере-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Живое демо в браузере" />
@@ -157,7 +157,7 @@ New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Prog
 
 | Вариант | Что скачать | Кому подойдёт |
 |---|---|---|
-| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.1.1-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Ставится за ~1 с в `%LOCALAPPDATA%\Tolk` без прав администратора |
+| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.2.1-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Ставится за ~1 с в `%LOCALAPPDATA%\Tolk` без прав администратора |
 | **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Распаковать и запустить `Tolk.exe` без установки |
 | **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Оффлайн MV3-расширение (`5,05 МБ`, см. [`browser-extension/README.md`](browser-extension/README.md)) |
 | **Пакет Tolk Pro v5** *(опционально)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE модель (`16,4 МБ`, `0% <UNK>`) — положите `ru_phrase_pro.bin` в папку настроек |
