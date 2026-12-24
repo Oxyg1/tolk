@@ -1,133 +1,227 @@
 <p align="center">
-  <img src="marketing/social-preview-1280x640.png" alt="Tolk: локальная русско-английская нейро-клавиатура на Rust AVX2 и WebAssembly" width="100%" />
+  <a href="https://huggingface.co/spaces/Pulse114/tolk">
+    <img src="marketing/social-preview-1280x640.png" alt="TOLK — Локальная русско-английская нейроклавиатура на Rust AVX2 и WebAssembly" width="100%" />
+  </a>
+</p>
+
+<h1 align="center">TOLK.</h1>
+
+<p align="center">
+  <strong>Локальная русско-английская нейроклавиатура для Windows и браузера.</strong><br/>
+  Исправляет опечатки, раскладку и грамматику на лету за <b>0,84 мс</b> — полностью оффлайн, <b>0 Б в сеть</b>.
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <b>🇷🇺 Русская версия</b> ·
-  <a href="https://huggingface.co/spaces/Pulse114/tolk">Живое демо в браузере (WASM)</a> ·
-  <a href="https://github.com/Oxyg1/tolk/releases/latest">Скачать для Windows</a> ·
-  <a href="QUALITY.md">Бенчмарки (QUALITY.md)</a>
+  <a href="https://github.com/Oxyg1/tolk/releases/latest">
+    <img src="https://img.shields.io/badge/Скачать_для_Windows-v1.1.1-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Скачать для Windows" />
+  </a>
+  <a href="https://huggingface.co/spaces/Pulse114/tolk">
+    <img src="https://img.shields.io/badge/Живое_демо-в_браузере-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Живое демо в браузере" />
+  </a>
+  <a href="SECURITY.md">
+    <img src="https://img.shields.io/badge/Приватность-0_Б_в_сеть-171816?style=for-the-badge" alt="0 байт в сеть" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/Лицензия-MIT-2D312F?style=for-the-badge" alt="MIT License" />
+  </a>
 </p>
 
-# Tolk
+<p align="center">
+  <b>🇷🇺 Русский</b> &nbsp;·&nbsp; <a href="README.en.md">English</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#как-это-работает">Как работает</a> ·
+  <a href="#возможности">Возможности</a> ·
+  <a href="#приватность">0 Б в сеть</a> ·
+  <a href="#установка">Установка</a> ·
+  <a href="#бенчмарки">Бенчмарки</a> ·
+  <a href="#архитектура">Архитектура</a>
+</p>
 
-**100% локальная русско-английская нейро-клавиатура для Windows 10/11 и браузера (WebAssembly).**
-Ноль облачных запросов, ноль телеметрии, ноль `Node.js` — 4 собственные INT8-нейросети, скомпилированные в нативный **Rust AVX2** (`tolk_core.dll`) и **WebAssembly** (`tolk.wasm`).
+<br/>
 
-> Вдохновлено проектом [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard), полностью переосмыслено и обучено с нуля под сложную морфологию, раскладки и живой сленг русского языка (+ собственный компактный английский трансформер).
+> [!TIP]
+> **Попробуйте прямо сейчас без установки** — все 4 нейросети запускаются в памяти вашей вкладки через Rust WebAssembly (`0` внешних запросов):
+> **[huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)**
 
 ---
 
+<a id="как-это-работает"></a>
 ## Как это работает на деле
+
+Никаких облачных API, задержек и подписок. TOLK работает поверх любого приложения Windows (Telegram, браузер, почта, IDE, Word) с вашей **обычной клавиатурой**.
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/demo-layout.gif" alt="Раскладка без Backspace" width="100%" /><br/>
-      <b>Раскладка без Backspace</b><br/>
-      <sub><code>Ghbdtn</code> → <code>Привет</code> одним нажатием пробела</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-layout.gif" alt="Переключение раскладки без Backspace" width="100%" /><br/>
+      <strong>Раскладка без Backspace</strong><br/>
+      <sub><code>Ghbdtn</code> → <code>Привет</code> одним нажатием пробела. Не ломает <code>git push</code>, URL и код.</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/demo-typo.gif" alt="Опечатки за 0,84 мс" width="100%" /><br/>
-      <b>Опечатки за 0,84 мс на CPU</b><br/>
-      <sub><code>Спсаибо</code> → <code>Спасибо</code> прямо при наборе</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-typo.gif" alt="Нейро-исправление опечаток за 0,84 мс" width="100%" /><br/>
+      <strong>Опечатки за 0,84 мс на CPU</strong><br/>
+      <sub><code>Спсаибо</code> → <code>Спасибо</code>, склейки и сдвиги пробела с учётом геометрии клавиш.</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/demo-context.gif" alt="Понимание контекста фразы" width="100%" /><br/>
-      <b>Контекст и грамматика</b><br/>
-      <sub><code>пять минту</code> → <code>минут</code> · <code>одну минту</code> → <code>минуту</code></sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-context.gif" alt="Контекстная морфология и грамматика" width="100%" /><br/>
+      <strong>Понимает контекст, а не словарь</strong><br/>
+      <sub><code>пять минту</code> → <code>минут</code>, <code>одну минту</code> → <code>минуту</code>. Различает <code>-тся/-ться</code> и <code>всё/все</code>.</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/demo-guard.gif" alt="Enter Guard блокирует утечку API-ключа" width="100%" /><br/>
-      <b>Enter Guard (локальная защита)</b><br/>
-      <sub>Ловит API-ключи, пароли и резкий тон до нажатия Enter</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-guard.gif" alt="Enter Guard защита от утечки секретов" width="100%" /><br/>
+      <strong>Enter Guard (локальный анти-слив)</strong><br/>
+      <sub>Удерживает <code>Enter</code>, если в строке API-ключ, пароль, карта или резкий тон.</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/assets/demo-tab.gif" alt="Дополнение фраз по Tab" width="72%" />
+  <img src="docs/assets/demo-tab.gif" alt="Дополнение фраз по Tab" width="70%" /><br/>
+  <strong>Дополнение фраз по Tab</strong><br/>
+  <sub>Дописывает окончания и 2–3 слова вперёд на русском и английском (<code>доброе → утро</code>, <code>на самом → деле</code>).</sub>
 </p>
 
-> **Попробовать прямо сейчас в браузере (0 внешних запросов, локальные шрифты + Rust WASM):** [huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)
+<details>
+  <summary><b>Как нейросеть выбирает между «минут» и «минуту»? (наглядная схема)</b></summary>
+  <br/>
+  <p align="center">
+    <img src="docs/assets/card-mintu.png" alt="Разбор кандидатов МИНТУ: минут vs минуту" width="84%" />
+  </p>
+  <p align="center">
+    <sub>Посимвольный трансформер <b>RuCore v3</b> оценивает каждую букву, а 6-слойный контекстный трансформер <b>RuPhrase v3</b> взвешивает связи между словами во фразе. Полный интерактивный разбор всех 6 слоёв и 4 голов внимания — в <a href="https://huggingface.co/spaces/Pulse114/tolk#inside">лаборатории в браузере</a>.</sub>
+  </p>
+</details>
 
 ---
 
-## Что умеет Tolk
+<a id="возможности"></a>
+## Возможности
 
-- **Нейро-автофикс опечаток и пробелов (`~1.2 мс` на CPU):** исправляет 1–2 ошибки с учётом геометрии `ЙЦУКЕН`/`QWERTY`, склейки (`какдела -> как дела`), сдвиги пробела (`он не знае тгде -> он не знает где`), контекст `-тся/-ться`, `всё/все` и `одеть/надеть`. Один `Backspace` откатывает правку и добавляет слово в личный словарь.
-- **Открытая замена Punto Switcher (`0.00%` ложных на английском):** переводит `ghbdtn rfr ltkf -> привет как дела` на лету, не ломая `git commit`, `docker`, URL и `@упоминания`. Конвертация целой строки или выделения — `Ctrl+Shift+L` или `Pause`.
-- **Фразовое автодополнение по `Tab`:** дописывает окончания и 2–3 слова вперёд (`доброе -> утро`, `на самом -> деле`, `see you tomor -> row`).
-- **Enter Guard и App Guard (локальный анти-слив):** придерживает `Enter`, если в строке есть API-ключ (`sk-`, `ghp_`, `AIza`), PIN, пароль или номер карты, и автоматически ставит паузу в полях пароля, терминалах и IDE.
-- **Живая поклавишная RGB-подсветка (нативный HID + OpenRGB):** подсвечивает топ-3 предсказанные следующие клавиши прямо в процессе набора (`0.3–1.9 мс` без ожидания паузы). Встроен **нативный Windows HID-драйвер для закрытых клавиатур на контроллерах Sonix** (проверено на **AJAZZ AK980** — USB Real-time RAM `~25–30 мс` и 2.4G Wireless `~165 мс`, без OpenRGB, с автовосстановлением вашей подсветки при выходе) + автоматический fallback на **OpenRGB SDK**.
-- **Карточка статистики PNG:** кнопка `Карточка PNG` в окне настроек локально сохраняет `1200×630` картинку с вашей статистикой и отметкой `0 байт отправлено в сеть`.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Нейро-автофикс и сдвиги пробела</strong><br/>
+      Исправляет 1–2 ошибки (<code>препятвсия → препятствия</code>), склейки (<code>какдела → как дела</code>), сдвиги пробела (<code>он не знае тгде → он не знает где</code>) и контекст (<code>-тся/-ться</code>, <code>всё/все</code>, <code>одеть/надеть</code>). Один <code>Backspace</code> откатывает правку и обучает личный словарь.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Открытая замена Punto Switcher</strong><br/>
+      <code>100%</code> точности EN→RU и <code>0,00%</code> ложных срабатываний на <code>git commit</code>, <code>docker</code>, URL и <code>@упоминаниях</code>. Принудительная конвертация строки или выделения — <code>Ctrl+Shift+L</code> или <code>Pause</code>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Enter Guard и App Guard</strong><br/>
+      Блокирует случайную отправку API-ключей (<code>sk-</code>, <code>ghp_</code>, <code>AIza</code>), паролей, PIN-кодов и карт. Автоматически ставит паузу в полях паролей (<code>UIA CurrentIsPassword</code>), терминалах и IDE.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Живая поклавишная RGB-подсветка</strong><br/>
+      Подсвечивает топ-3 следующих клавиши на каждом нажатии (<code>0,3–1,9 мс</code>). Встроен нативный Windows HID-драйвер для Sonix-клавиатур (проверено на <b>AJAZZ AK980</b>, USB и 2.4G, без OpenRGB) + fallback на <b>OpenRGB SDK</b>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Работает в любом окне Windows</strong><br/>
+      Подойдёт обычная клавиатура ПК или ноутбука. Плюс есть оффлайн-расширение для <b>Chrome / Edge / Brave</b> (<code>5,05 МБ</code>, ноль сетевых прав).
+    </td>
+    <td width="50%" valign="top">
+      <strong>Карточка статистики PNG</strong><br/>
+      Кнопка <code>Карточка PNG</code> в настройках локально сохраняет <code>1200×630</code> картинку с числом исправлений, спасённых раскладок, удержанных секретов и пометкой <code>0 Б в сеть</code>.
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Проверьте 0 байт в сеть за 30 секунд
+<a id="приватность"></a>
+## 100% локально — проверьте 0 Б в сеть за 30 секунд
 
 <p align="center">
-  <img src="docs/assets/card-architecture.png" alt="Архитектура Tolk — 0 байт отправлено в сеть" width="88%" />
+  <img src="docs/assets/card-architecture.png" alt="Архитектура TOLK — 0 байт отправляется в сеть" width="88%" />
 </p>
 
-Любому перехватчику клавиатуры нельзя верить на слово. Заблокируйте `Tolk.exe` в Брандмауэре Windows одной командой PowerShell:
+> [!IMPORTANT]
+> Клавиатурному софту нельзя верить на слово. Заблокируйте исходящий трафик `Tolk.exe` в Брандмауэре Windows одной командой PowerShell — **каждая функция TOLK продолжит работать без единой ошибки:**
 
 ```powershell
 New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Program "C:\Tolk\Tolk.exe" -Action Block
 ```
 
-Все функции Tolk продолжат работать в полном объёме без единой ошибки. Подробности периметра безопасности — в [`SECURITY.md`](SECURITY.md).
+Полное описание локального периметра данных и правил безопасности — в [`SECURITY.md`](SECURITY.md).
 
 ---
 
-## Установка на Windows 10/11 (x64, AVX2+)
+<a id="установка"></a>
+## Установка (Windows 10/11 x64, AVX2+)
 
-- **В 1 клик (рекомендуется, без прав админа):** зайдите в [GitHub Releases](https://github.com/Oxyg1/tolk/releases/latest), скачайте и запустите **`Tolk-Setup-v1.1.0-x64.exe`** — установится за ~1 секунду в `%LOCALAPPDATA%\Tolk`, создаст ярлык и сразу запустит Tolk.
-- **Portable `.zip` (без установки):** скачайте `Tolk-Windows-x64-Portable.zip`, распакуйте и запустите `Tolk\Tolk.exe`.
-- **Отдельный пакет Tolk Pro v5 (`Tolk-Pro-Model-v5.zip`, `16.4 МБ`):** положите `ru_phrase_pro.bin` в «Папку настроек» (`%APPDATA%\Tolk`) или рядом с `Tolk.exe` и включите **Модель Pro**.
-- **Манифесты WinGet и Scoop:** [`packaging/winget/Oxyg1.Tolk.yaml`](packaging/winget/Oxyg1.Tolk.yaml) и [`packaging/scoop/tolk.json`](packaging/scoop/tolk.json).
-- **Сборка из исходников:** `python build_release.py` (чексуммы в `SHA256SUMS.txt`).
+| Вариант | Что скачать | Кому подойдёт |
+|---|---|---|
+| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.1.1-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Ставится за ~1 с в `%LOCALAPPDATA%\Tolk` без прав администратора |
+| **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Распаковать и запустить `Tolk.exe` без установки |
+| **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Оффлайн MV3-расширение (`5,05 МБ`, см. [`browser-extension/README.md`](browser-extension/README.md)) |
+| **Пакет Tolk Pro v5** *(опционально)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE модель (`16,4 МБ`, `0% <UNK>`) — положите `ru_phrase_pro.bin` в папку настроек |
+
+<details>
+  <summary><b>WinGet / Scoop и сборка из исходников (Rust + Python)</b></summary>
+  <br/>
+
+  - Готовые манифесты: [`packaging/winget/Oxyg1.Tolk.yaml`](packaging/winget/Oxyg1.Tolk.yaml) и [`packaging/scoop/tolk.json`](packaging/scoop/tolk.json).
+  - Сборка нативного ядра Rust AVX2 и релиза:
+
+  ```powershell
+  cd native/rust_core
+  $env:RUSTFLAGS = "-C target-cpu=x86-64-v3"
+  cargo build --release --lib
+  cd ../..
+  python build_release.py
+  ```
+</details>
 
 ---
 
+<a id="бенчмарки"></a>
 ## Воспроизводимые бенчмарки
 
-Полная методика, контрольные выборки и честный список слабых мест — в [`QUALITY.md`](QUALITY.md).
+Методика, контрольные выборки и честный разбор слабых мест опубликованы в [`QUALITY.md`](QUALITY.md).
 
-| Возможность | **Tolk (Rust AVX2)** | Punto Switcher | Автозамена Windows 11 |
-|---|---|---|---|
-| 100% оффлайн и открытый код | **Да (0 байт в сеть)** | Закрытый код | Телеметрия ОС |
-| Нейро-автофикс + правый контекст (2 000, Pro v5) | **97.70% recall / 97.99% prec** (`0` ухудшений) | Нет | Базовый словарь |
-| Нейро-автофикс (3 000 опечаток, Pro v5) | **96.43% recall / 96.95% prec** | Нет | Базовый словарь |
-| Сложные двойные опечатки (1 600 слов, Pro v5) | **88.56% recall / 93.04% prec** | Нет | Нет |
-| Склеенные слова (`какдела -> как дела`, 800) | **95.88% recall / 97.46% prec** | Нет | Нет |
-| Сдвиг и разрыв пробела (`знае тгде`, `дум аю`, 600) | **96.0% recall / 0.00% FP** (`0/2 052`) | Нет | Нет |
-| Ложные правки на чистом тексте / IT / сленге | **0.00%** | Часто ломает код | Постоянно меняет слова |
-| Нейро-раскладка `ghbdtn -> привет` | **100.0% (`250/250`, 0% EN FP)** | Есть | Нет |
-| Контекст `-тся/-ться` и `всё/все` | **`-тся`: 91.5% / 100% · `всё`: 72.0% / 0 FP** | Нет | Нет |
-| Фразы по `Tab` + Enter Guard | **Да (`KSR 12.62%`, `p50 1.26 мс`, Guard 0% FP)** | Нет | Нет |
-
----
-
-## Архитектура (100% свои веса)
-
-| Модель | Назначение | Архитектура | Файл весов | Задержка CPU |
-|---|---|---|---|---|
-| **RuCore v3** | RU посимвольный скоринг и следующая клавиша | 8-layer SwiGLU + RoPE (`3.55M`) | `3.54 МБ` INT8 | `0.3–1.2 мс` |
-| **RuPhrase v3** *(Standard)* | RU фразы 2–3 слова + `rank.rs` + `vsyo.rs` | 6-layer SwiGLU + RoPE (`15.3M`, 42K) | `15.8 МБ` INT8 | `1.2 мс` |
-| **RuPhrase Pro v5** *(Отдельный пакет)* | RU 24K-BPE трансформер (**0% `<UNK>`**, ctx 96) | 8-layer SwiGLU + RoPE (`23.4M`, EMA + Q6-QAT) | **`17.66 МБ` NRP3 (−24%)** | `1.26 мс` |
-| **RuGuard** | RU фильтр грубости и секретов | 524K-dim hashed 3/4-gram INT8 | `512 КБ` | `< 0.1 мс` |
-| **EnCore v1** | EN автодополнение и QWERTY-автофикс | 5-layer SwiGLU + RoPE (`536K`) | `545 КБ` | `0.6–0.8 мс` |
-
-Нативное ядро на Rust: `tolk_core.dll` (`686 КБ`, x86-64-v3 AVX2) и `tolk.wasm` (`657.6 КБ` raw / **`208.8 КБ` gzip**).
-Оффлайн-расширение **Chrome / Edge / Brave MV3** (`5.05 МБ`, без сетевых прав, работает на Windows/macOS/Linux): см. [`browser-extension/README.md`](browser-extension/README.md).
+| Возможность | **TOLK (Rust AVX2)** | Punto Switcher | Автозамена Windows 11 |
+|---|:---:|:---:|:---:|
+| 100% оффлайн и открытый код | **✓ (0 Б в сеть)** | Закрытый код | Телеметрия ОС |
+| Нейро-автофикс + правый контекст *(2 000, Pro v5)* | **97,70% recall / 97,99% prec** | — | Базовый словарь |
+| Нейро-автофикс *(3 000 опечаток, Pro v5)* | **96,43% recall / 96,95% prec** | — | Базовый словарь |
+| Двойные опечатки *(1 600 длинных слов, Pro v5)* | **88,56% recall / 93,04% prec** | — | — |
+| Склеенные слова *(800: `какдела → как дела`)* | **95,88% recall / 97,46% prec** | — | — |
+| Сдвиг и разрыв пробела *(600: `знае тгде`, `дум аю`)* | **96,0% recall / 0,00% FP** | — | — |
+| Ложные правки на чистом тексте / IT / сленге | **0,00%** | Ломает код | Частые ошибки |
+| Нейро-раскладка (`ghbdtn → привет`) | **100,0% (0% EN FP)** | ✓ | — |
+| Контекст `-тся/-ться` и `всё/все` | **`-тся`: 91,5% / `всё`: 72,0% (0 FP)** | — | — |
+| Фразы по `Tab` + Enter Guard | **✓ (`1,26 мс`, Guard 0% FP)** | — | — |
 
 ---
 
-## Вклад в проект и лицензия
+<a id="архитектура"></a>
+## Архитектура (100% собственные веса)
 
-- Будем рады PR! См. [`CONTRIBUTING.md`](CONTRIBUTING.md) и [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-- Безопасность и локальный периметр: [`SECURITY.md`](SECURITY.md).
-- Лицензия: [`LICENSE`](LICENSE) (MIT).
+Ноль сторонних рантаймов и `Node.js` — нативное ядро **`tolk_core.dll`** (`686 КБ`, `x86-64-v3 AVX2`) и браузерный **`tolk.wasm`** (`208,8 КБ` gzip).
+
+| Модель | Назначение | Архитектура | Вес | CPU |
+|---|---|---|---:|---:|
+| **RuCore v3** | RU посимвольный скоринг и прогноз клавиш | 8-layer SwiGLU + RoPE (`3,55M`) | `3,54 МБ` INT8 | `0,3–1,2 мс` |
+| **RuPhrase v3** *(Standard)* | RU фразы (2–3 слова) + контекст + родная `ё` | 6-layer SwiGLU + RoPE (`15,3M`, 42K) | `15,8 МБ` INT8 | `1,2 мс` |
+| **RuPhrase Pro v5** *(Опц.)* | RU 24K-BPE трансформер (**0% `<UNK>`**, ctx 96) | 8-layer SwiGLU + RoPE (`23,4M`, Q6-QAT) | `17,66 МБ` NRP3 | `1,26 мс` |
+| **RuGuard** | Локальный анти-слив секретов и тона | 524K hashed 3/4-gram INT8 | `512 КБ` | `< 0,1 мс` |
+| **EnCore v1** | EN автодополнение и QWERTY-автофикс | 5-layer SwiGLU + RoPE (`536K`) | `545 КБ` | `0,6–0,8 мс` |
+
+> Вдохновлено проектом [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard), полностью переработано и обучено с нуля на Rust под морфологию, раскладки и сленг русского языка, смешанный EN/RU набор в коде и локальную защиту от утечек.
+
+---
+
+<p align="center">
+  <a href="https://huggingface.co/spaces/Pulse114/tolk">Живое демо</a> ·
+  <a href="https://github.com/Oxyg1/tolk/releases/latest">Релизы Windows</a> ·
+  <a href="QUALITY.md">Бенчмарки</a> ·
+  <a href="SECURITY.md">Безопасность</a> ·
+  <a href="CONTRIBUTING.md">Участие</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
