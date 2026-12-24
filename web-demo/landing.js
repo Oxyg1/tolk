@@ -688,7 +688,7 @@ document.querySelectorAll('[data-bench]').forEach((btn) => {
 });
 
 const INSTALL_CMDS = {
-  exe: 'Скачайте и запустите Tolk-Setup-v1.1.0-x64.exe из последнего релиза GitHub',
+  exe: 'Скачайте и запустите Tolk-Setup-v1.2.2-x64.exe из последнего релиза GitHub',
   zip: 'Скачайте Tolk-Windows-x64-Portable.zip и запустите Tolk\\Tolk.exe',
   winget: 'winget install Oxyg1.Tolk',
   scoop: 'scoop bucket add tolk https://github.com/Oxyg1/tolk && scoop install tolk',
