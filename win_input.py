@@ -248,14 +248,33 @@ class KeyboardHook:
         self._mouse_proc = None
         self._thread_id = None
         self._thread = None
+        self._mouse_ev = threading.Event()
+        self._running = False
 
     def start(self) -> None:
+        self._running = True
+        if self._on_mouse_click:
+            threading.Thread(target=self._mouse_dispatch_loop, daemon=True, name='mouse-dispatch').start()
         self._thread = threading.Thread(target=self._run, daemon=True, name='kbd-hook')
         self._thread.start()
 
     def stop(self) -> None:
+        self._running = False
+        self._mouse_ev.set()
         if self._thread_id:
             user32.PostThreadMessageW(self._thread_id, 0x0012, 0, 0)  # WM_QUIT
+
+    def _mouse_dispatch_loop(self) -> None:
+        while self._running:
+            self._mouse_ev.wait()
+            if not self._running:
+                break
+            self._mouse_ev.clear()
+            if self._on_mouse_click:
+                try:
+                    self._on_mouse_click()
+                except Exception:
+                    pass
 
     def _run(self) -> None:
         self._thread_id = kernel32.GetCurrentThreadId()
@@ -280,11 +299,7 @@ class KeyboardHook:
 
         def mouse_low_level(nCode, wParam, lParam):
             if nCode == 0 and wParam in (WM_LBUTTONDOWN, WM_RBUTTONDOWN):
-                if self._on_mouse_click:
-                    try:
-                        self._on_mouse_click()
-                    except Exception:
-                        pass
+                self._mouse_ev.set()
             return user32.CallNextHookEx(self._mouse_hook, nCode, wParam, lParam)
 
         self._proc = HOOKPROC(low_level)

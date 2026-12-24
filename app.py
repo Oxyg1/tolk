@@ -226,7 +226,7 @@ class MakesSenseApp:
         self.hud.apply_style(self.cfg['hud'], self.cfg.get('hud_position', 'caret'), self.cfg.get('hud_alpha', 0.95))
         self.hook = KeyboardHook(
             self._on_keydown,
-            on_mouse_click=self._reset_context,
+            on_mouse_click=self._on_mouse_click,
             on_injected_nav=lambda _vk: self._reset_context(),
             on_error=lambda e: self._record(f'HOOK_ERR: {e}'),
         )
@@ -373,6 +373,11 @@ class MakesSenseApp:
         self._pending_timers = [x for x in self._pending_timers if x.is_alive()]
         self._pending_timers.append(t)
         t.start()
+
+    def _on_mouse_click(self) -> None:
+        if not (self._raw_token or self._offering or self._holding or self._last_fix or self._pending_timers or self.ru.line or self.en.line):
+            return
+        self._reset_context()
 
     def _reset_context(self, dirty_word: bool = False) -> None:
         self._ctx_gen += 1
@@ -877,6 +882,7 @@ class MakesSenseApp:
         if self.cfg.get('personal_memory', True):
             self.memory.save()
         self.recent_events.clear()
+        self.app_guard.stop()
         self.hook.stop()
         if self._tray:
             self._tray.stop()

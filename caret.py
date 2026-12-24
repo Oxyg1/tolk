@@ -1,4 +1,5 @@
 import ctypes
+from app_guard import CHROMIUM_BROWSERS, get_process_name
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 
@@ -33,6 +34,16 @@ class CaretLocator:
         self._uia = None
         self._mod = None
         self._init_done = False
+        self._proc_cache: dict[int, str] = {}
+
+    def _fg_proc(self, fg: int) -> str:
+        p = self._proc_cache.get(fg)
+        if p is None:
+            p = get_process_name(fg)
+            if len(self._proc_cache) > 256:
+                self._proc_cache.clear()
+            self._proc_cache[fg] = p
+        return p
 
     def _ensure_uia(self) -> None:
         if self._init_done:
@@ -62,8 +73,25 @@ class CaretLocator:
         return None
 
     def get_pos(self):
+        fg = user32.GetForegroundWindow()
+        # Tier 1: Fast native Win32 caret (~0.01 ms, zero COM/UIA overhead)
+        if fg:
+            tid = user32.GetWindowThreadProcessId(fg, None)
+            if tid:
+                gti = GUITHREADINFO()
+                gti.cbSize = ctypes.sizeof(GUITHREADINFO)
+                if user32.GetGUIThreadInfo(tid, ctypes.byref(gti)) and gti.hwndCaret:
+                    pt = POINT(gti.rcCaret.left, gti.rcCaret.bottom)
+                    if user32.ClientToScreen(gti.hwndCaret, ctypes.byref(pt)) and (pt.x > 0 or pt.y > 0):
+                        return (pt.x, pt.y)
+            # Never trigger UIA inside Chromium browsers (Yandex/Chrome/Edge),
+            # because GetFocusedElement() activates Chromium's full Accessibility Tree
+            # and causes visible freezes when focusing the address bar / omnibox.
+            if self._fg_proc(fg) in CHROMIUM_BROWSERS:
+                return None
+
+        # Tier 2: Windows UI Automation (Win11 Notepad, Telegram, Word, etc.)
         self._ensure_uia()
-        # Tier 1 & 2: Windows UI Automation (Win11 Notepad, Chrome, Firefox, VS Code, Telegram, etc.)
         if self._uia and self._mod:
             try:
                 el = self._uia.GetFocusedElement()
@@ -91,15 +119,4 @@ class CaretLocator:
                         return (int(r.left + 12), int(r.bottom))
             except Exception:
                 pass
-
-        # Tier 3: Legacy Win32 caret
-        fg = user32.GetForegroundWindow()
-        if fg:
-            tid = user32.GetWindowThreadProcessId(fg, None)
-            gti = GUITHREADINFO()
-            gti.cbSize = ctypes.sizeof(GUITHREADINFO)
-            if user32.GetGUIThreadInfo(tid, ctypes.byref(gti)) and gti.hwndCaret:
-                pt = POINT(gti.rcCaret.left, gti.rcCaret.bottom)
-                if user32.ClientToScreen(gti.hwndCaret, ctypes.byref(pt)) and (pt.x > 0 or pt.y > 0):
-                    return (pt.x, pt.y)
         return None
