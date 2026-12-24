@@ -62,6 +62,7 @@ def main() -> None:
         '--hidden-import', 'pystray._win32',
         '--hidden-import', 'ajazz_ak980',
         '--hidden-import', 'stats_card',
+        '--hidden-import', 'updater',
     ]
     for fname in ORIGINAL_ASSETS:
         src = ENG / fname

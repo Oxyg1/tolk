@@ -6,7 +6,7 @@ colorTo: gray
 sdk: static
 app_file: index.html
 pinned: false
-license: mit
+license: agpl-3.0
 ---
 
 # Tolk: Local RU + EN Neural Keyboard (WebAssembly Lab)

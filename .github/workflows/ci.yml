@@ -39,4 +39,4 @@ jobs:
         run: cargo build --release --lib
       - name: Run Python syntax & security regex check
         run: |
-          python -m py_compile app.py settings_ui.py stats_card.py ru_engine_native.py layout_switcher.py rgb_engine.py hud.py
+          python -m py_compile app.py settings_ui.py stats_card.py ru_engine_native.py layout_switcher.py rgb_engine.py rgb_keyboard_ui.py ajazz_ak980.py hud.py updater.py

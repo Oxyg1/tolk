@@ -291,13 +291,17 @@ class NativeRussianEngine:
         if nw:
             self._session_ignored.add(nw)
 
-    def _find_fix(self, word: str) -> dict | None:
+    @_serialized
+    def _find_fix(self, word: str, prefix: str | None = None) -> dict | None:
         nlow = _norm(word)
         if nlow in self._session_ignored:
             return None
         if self.memory and self.memory.is_known_personal(nlow):
             return None
-        prefix_before = self.line[:-len(word)] if len(self.line) >= len(word) else ''
+        if prefix is None:
+            prefix_before = self.line[:-len(word)] if len(self.line) >= len(word) else ''
+        else:
+            prefix_before = prefix
         t0 = time.perf_counter()
         n = self._dll.ms_find_fix(self._ptr, prefix_before.encode('utf-8'), word.encode('utf-8'), self._buf, 256)
         self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
@@ -670,6 +674,21 @@ class NativeEnglishEngine:
         while i >= 0 and self.line[i].isascii() and self.line[i].isalpha():
             i -= 1
         return self.line[i + 1:]
+
+    @_serialized
+    def find_fix(self, word: str, prefix: str = '') -> dict | None:
+        """Read-only English typo check without mutating line buffer (used by LayoutSwitcher)."""
+        if not word or len(word) < 3:
+            return None
+        n = self._ru._dll.ms_en_find_fix(
+            self._ru._ptr, prefix.encode('utf-8'), word.encode('utf-8'), self._buf, 256
+        )
+        if n > 0:
+            raw = self._buf.value.decode('utf-8', errors='ignore')
+            if '|' in raw:
+                new_w, conf_s = raw.rsplit('|', 1)
+                return {'oldWord': word, 'newWord': new_w, 'conf': int(conf_s)}
+        return None
 
     @_serialized
     def on_char(self, ch: str) -> dict:

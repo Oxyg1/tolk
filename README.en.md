@@ -22,7 +22,7 @@
     <img src="https://img.shields.io/badge/Privacy-0_Bytes_Sent-171816?style=for-the-badge" alt="0 Bytes Sent" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-2D312F?style=for-the-badge" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-AGPLv3-2D312F?style=for-the-badge" alt="GNU AGPLv3 License" />
   </a>
 </p>
 
@@ -223,5 +223,6 @@ Zero cloud dependencies, zero `Node.js` — native **`tolk_core.dll`** (`686 KB`
   <a href="QUALITY.md">Benchmarks</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="LICENSE">MIT License</a>
+  <a href="LICENSE">AGPL-3.0</a> ·
+  <a href="COMMERCIAL_LICENSE.md">Commercial License</a>
 </p>

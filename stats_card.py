@@ -56,7 +56,9 @@ def render_stats_card(stats: dict, out_path: Path, model_label: str = "Tolk Pro 
     # Headline
     d.text((66, 134), "Моя статистика локальной нейро-клавиатуры", fill=INK, font=f_title)
     date_str = datetime.now().strftime("%d.%m.%Y")
-    d.text((66, 198), f"{model_label}  ·  Снимок от {date_str}", fill=SOFT, font=f_small)
+    since = stats.get("since")
+    period = f"с {since} по {date_str}" if (since and since != date_str) else f"Снимок от {date_str}"
+    d.text((66, 198), f"{model_label}  ·  {period}", fill=SOFT, font=f_small)
 
     # 4 metric cards
     items = [

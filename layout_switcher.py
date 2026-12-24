@@ -93,14 +93,47 @@ def load_en_words(en_dict_path: Path) -> tuple[set[str], set[str]]:
     return shield, targets
 
 
+def _damerau_levenshtein(a: str, b: str) -> int:
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 2:
+        return abs(la - lb)
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[la][lb]
+
+
+def _match_case(mapped: str, new_word: str) -> str:
+    if not mapped or not new_word:
+        return new_word
+    if len(mapped) >= 2 and mapped.isupper():
+        return new_word.upper()
+    if mapped[0].isupper() and new_word[0].islower():
+        return new_word[0].upper() + new_word[1:]
+    return new_word
+
+
 class LayoutSwitcher:
-    def __init__(self, ru_engine, words_bin: Path):
+    def __init__(self, ru_engine, words_bin: Path, en_engine=None):
         self.ru = ru_engine
+        self.en = en_engine
         self.en_words, self.en_targets = load_en_words(words_bin)
 
     def _ru_valid(self, w: str) -> bool:
         nw = w.lower().replace('ё', 'е')
         return nw in self.ru.valid
+
+    def _ru_prefix(self) -> str:
+        line = getattr(self.ru, 'line', '') or ''
+        return line if (line and line[-1].isspace()) else ''
 
     def check_en_to_ru(self, raw_word: str) -> dict | None:
         """Detect Russian word typed on English layout (e.g. 'ghbdtn' -> 'привет', 'rfr' -> 'как')."""
@@ -116,7 +149,7 @@ class LayoutSwitcher:
 
         mapped = raw_word.translate(EN_TO_RU)
         mlow = mapped.lower().replace('ё', 'е')
-        has_punct_clue = any(ch in '[];\',.`' for ch in raw_word)
+        has_punct_clue = any(ch in "[];',.`" for ch in raw_word)
 
         if RU_WORD_RE.match(mlow) and self._ru_valid(mlow):
             fr = self.ru.freq.get(mlow, 0)
@@ -132,12 +165,69 @@ class LayoutSwitcher:
                 return None
             return {'oldWord': raw_word, 'newWord': mapped, 'targetLang': 'ru', 'conf': 98}
 
-        # Wrong-layout + typo rescue (e.g. 'gjklmt[fkf' -> 'подлье[ала' -> 'подъехала'!)
-        if has_punct_clue and len(mlow) >= 5 and RU_WORD_RE.match(mlow):
-            fx = self.ru._find_fix(mlow)
-            if fx and fx.get('conf', 0) >= 85:
-                return {'oldWord': raw_word, 'newWord': fx['newWord'], 'targetLang': 'ru', 'conf': fx['conf']}
+        # Wrong-layout + typo rescue when word contains unmistakable JCUKEN punctuation keys
+        if has_punct_clue and len(mlow) >= 4 and RU_WORD_RE.match(mlow):
+            fx = self.ru._find_fix(mlow, prefix=self._ru_prefix())
+            if fx:
+                cand = fx['newWord'].lower().replace('ё', 'е')
+                dist = _damerau_levenshtein(mlow, cand)
+                max_d = 2 if len(mlow) >= 5 else 1
+                min_c = 82 if len(mlow) >= 5 else 88
+                if cand != mlow and dist <= max_d and fx.get('conf', 0) >= min_c:
+                    return {
+                        'oldWord': raw_word,
+                        'newWord': _match_case(mapped, fx['newWord']),
+                        'targetLang': 'ru',
+                        'conf': fx['conf'],
+                    }
         return None
+
+    def check_en_to_ru_fuzzy(self, raw_word: str) -> dict | None:
+        """Rescue Russian words typed on EN layout WITH 1 typo (e.g. 'ghbdnt' -> 'привет',
+        'yjhvfknyj' -> 'нормально'). Called AFTER English autofix found no English fix."""
+        if len(raw_word) < 4 or len(raw_word) > 24:
+            return None
+        if any(ch.isdigit() or ch in '/\\:@_#$%^&*+=<>|' for ch in raw_word):
+            return None
+        if any(ch.isupper() for ch in raw_word[1:]):
+            return None
+        low = raw_word.lower()
+        if low in self.en_words or low in TECH_SAFE:
+            return None
+        # Block repeated short slang/gibberish like 'frfr', 'haha', 'keke'
+        if len(low) == 4 and low[:2] == low[2:]:
+            return None
+        if self.en is not None and self.en.find_fix(low):
+            return None
+
+        mapped = raw_word.translate(EN_TO_RU)
+        mlow = mapped.lower().replace('ё', 'е')
+        if not RU_WORD_RE.match(mlow):
+            return None
+        fx = self.ru._find_fix(mlow, prefix=self._ru_prefix())
+        if not fx:
+            return None
+        cand = fx['newWord'].lower().replace('ё', 'е')
+        if cand == mlow or len(cand) < 4:
+            return None
+        if _damerau_levenshtein(mlow, cand) != 1:
+            return None
+        conf = fx.get('conf', 0)
+        fr = self.ru.freq.get(cand, 0)
+        if len(mlow) == 4:
+            ok = conf >= 92 and fr >= 600
+        elif len(mlow) == 5:
+            ok = conf >= 88 and fr >= (400 if len(cand) == 4 else 100)
+        else:
+            ok = conf >= 85 and fr >= 25
+        if not ok:
+            return None
+        return {
+            'oldWord': raw_word,
+            'newWord': _match_case(mapped, fx['newWord']),
+            'targetLang': 'ru',
+            'conf': conf,
+        }
 
     def check_ru_to_en_priority(self, raw_word: str) -> dict | None:
         """High-confidence RU -> EN switch for unmistakable tech/common words (e.g. 'пшерги' -> 'github')
@@ -156,7 +246,7 @@ class LayoutSwitcher:
         return None
 
     def check_ru_to_en(self, raw_word: str, in_ru_sentence: bool = False) -> dict | None:
-        """Detect English word typed on Russian layout (e.g. 'руддщ' -> 'hello').
+        """Detect English word typed on Russian layout (exact or 1-typo, e.g. 'руддщ' / 'руддщц' -> 'hello').
         Never hijacks Russian typos like 'туту -> nene'."""
         min_len = 5 if in_ru_sentence else 4
         if len(raw_word) < min_len or len(raw_word) > 20:
@@ -170,6 +260,18 @@ class LayoutSwitcher:
             return None
         if mlow in self.en_targets and len(mlow) >= min_len:
             return {'oldWord': raw_word, 'newWord': mapped, 'targetLang': 'en', 'conf': 96}
+        # 1-edit RU -> EN rescue (called only after Russian autofix found NO Russian fix)
+        if self.en is not None and len(mlow) >= (6 if in_ru_sentence else 5):
+            ef = self.en.find_fix(mlow)
+            if ef:
+                cand = ef['newWord'].lower()
+                if cand != mlow and cand in self.en_targets and ef.get('conf', 0) >= 85 and _damerau_levenshtein(mlow, cand) == 1:
+                    return {
+                        'oldWord': raw_word,
+                        'newWord': _match_case(mapped, ef['newWord']),
+                        'targetLang': 'en',
+                        'conf': ef['conf'],
+                    }
         return None
 
     def convert_selection(self, text: str) -> tuple[str, str]:

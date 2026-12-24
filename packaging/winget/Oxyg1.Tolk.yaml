@@ -8,7 +8,7 @@ PublisherUrl: https://github.com/Oxyg1/tolk
 PublisherSupportUrl: https://github.com/Oxyg1/tolk/issues
 PackageName: Tolk
 PackageUrl: https://github.com/Oxyg1/tolk
-License: MIT
+License: AGPL-3.0
 LicenseUrl: https://github.com/Oxyg1/tolk/blob/main/LICENSE
 ShortDescription: 100% local RU+EN neural keyboard for Windows (Rust AVX2, 0 bytes to network).
 Description: >-

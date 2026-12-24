@@ -18,6 +18,7 @@ from personal_memory import PersonalMemory
 from rgb_engine import OpenRGBController
 from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, is_ru_char
 from settings_ui import SettingsWindow
+from updater import APP_VERSION, AUTO_CHECK_INTERVAL_SEC, ReleaseUpdater
 from win_input import (
     EDIT_NAV_VKS,
     KeyboardHook,
@@ -50,6 +51,7 @@ BASE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) if FR
 DATA_DIR = (Path(os.environ.get('APPDATA', str(BASE_DIR))) / 'Tolk') if FROZEN else BASE_DIR
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_PATH = DATA_DIR / 'config.json'
+STATS_PATH = DATA_DIR / 'stats.json'
 LOG_PATH = DATA_DIR / 'debug.log'
 FLAG_PATH = DATA_DIR / 'open_ui.flag'
 ICON_PATH = BASE_DIR / 'tolk.ico'
@@ -86,6 +88,8 @@ DEFAULT_CONFIG = {
     'hud_position': 'caret',
     'hud_ttl_ms': 4500,
     'hud_alpha': 0.95,
+    'auto_check_updates': False,
+    'last_update_check_ts': 0.0,
     'ignored_apps': sorted(DEFAULT_IGNORED_APPS),
 }
 
@@ -103,6 +107,35 @@ def load_config() -> dict:
 def save_config(cfg: dict) -> None:
     try:
         CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
+    except Exception:
+        pass
+
+
+DEFAULT_STATS = {'completed': 0, 'fixed': 0, 'switched': 0, 'guarded': 0}
+
+
+def load_stats() -> dict:
+    st = dict(DEFAULT_STATS)
+    if STATS_PATH.exists():
+        try:
+            data = json.loads(STATS_PATH.read_text(encoding='utf-8'))
+            if isinstance(data, dict):
+                for k in DEFAULT_STATS:
+                    st[k] = max(0, int(data.get(k, 0)))
+                if isinstance(data.get('since'), str) and data['since']:
+                    st['since'] = data['since']
+        except Exception:
+            pass
+    if 'since' not in st:
+        st['since'] = time.strftime('%d.%m.%Y')
+    return st
+
+
+def save_stats(st: dict) -> None:
+    try:
+        tmp = STATS_PATH.with_suffix('.tmp')
+        tmp.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, STATS_PATH)
     except Exception:
         pass
 
@@ -129,7 +162,11 @@ class MakesSenseApp:
         self.space_url = SPACE_URL
         self.start_minimized = start_minimized
         self.cfg = load_config()
-        self.stats = {'completed': 0, 'fixed': 0, 'switched': 0, 'guarded': 0}
+        self.stats = load_stats()
+        self._stats_lock = threading.Lock()
+        self._stats_io_lock = threading.Lock()
+        if not STATS_PATH.exists():
+            save_stats(self.stats)
         self.recent_events: list[str] = []
         self.memory = PersonalMemory(DATA_DIR / 'personal_memory.json')
         self.app_guard = AppGuard()
@@ -157,9 +194,16 @@ class MakesSenseApp:
             self.ru.pro_path = pro_file
             self.ru.pro_available = True
             self.ru.set_pro_mode(bool(self.cfg.get('pro_model', True)), pro_path=pro_file)
-        self.layout = LayoutSwitcher(self.ru, BASE_DIR / 'engine' / 'en_50k.txt')
+        self.layout = LayoutSwitcher(self.ru, BASE_DIR / 'engine' / 'en_50k.txt', en_engine=self.en)
         self.rgb = OpenRGBController()
         self.rgb.enabled = bool(self.cfg.get('rgb_enabled', True))
+        self.updater = ReleaseUpdater(
+            APP_VERSION,
+            is_frozen=FROZEN,
+            on_available=self._on_update_available,
+            on_shutdown=self.shutdown,
+            on_log=self._record,
+        )
         self.settings_ui = SettingsWindow(self)
         self.hud = FloatingHUD(on_open_settings=self.settings_ui.open, flag_path=FLAG_PATH)
         self.hud.apply_style(self.cfg['hud'], self.cfg.get('hud_position', 'caret'), self.cfg.get('hud_alpha', 0.95))
@@ -194,6 +238,19 @@ class MakesSenseApp:
         self.recent_events.append(f'{time.strftime("%H:%M:%S")}  {msg}')
         if len(self.recent_events) > 50:
             self.recent_events = self.recent_events[-50:]
+
+    def _bump_stat(self, key: str, delta: int = 1) -> None:
+        with self._stats_lock:
+            self.stats[key] = max(0, int(self.stats.get(key, 0)) + delta)
+            snap = dict(self.stats)
+        threading.Thread(target=self._flush_stats, args=(snap,), daemon=True).start()
+
+    def _flush_stats(self, snap: dict | None = None) -> None:
+        with self._stats_io_lock:
+            if snap is None:
+                with self._stats_lock:
+                    snap = dict(self.stats)
+            save_stats(snap)
 
     def update_setting(self, key: str, val) -> None:
         self.cfg[key] = val
@@ -258,7 +315,28 @@ class MakesSenseApp:
         subprocess.Popen(['powershell', '-NoProfile', '-Command', cmd], creationflags=flags)
 
     def preview_hud(self) -> None:
-        self.hud.show_event('suggest', 'tomorr[ow]', 'Пример HUD — Tab вставляет слово', ttl_ms=int(self.cfg.get('hud_ttl_ms', 4500)))
+        self.hud.show_event('suggest', 'доброе утр[о, как дела]', 'Tab — вставить (96%, 0.8 мс)', ttl_ms=int(self.cfg.get('hud_ttl_ms', 4500)))
+
+    def _on_update_available(self, tag: str, _url: str) -> None:
+        self.hud.show_event('status', f'Доступен Tolk {tag}', 'Открой настройки → Обновить', ttl_ms=5500)
+
+    def check_updates_manual(self) -> None:
+        self.cfg['last_update_check_ts'] = time.time()
+        save_config(self.cfg)
+        self.updater.check_async(manual=True)
+
+    def install_update(self) -> None:
+        self.updater.install_async()
+
+    def _maybe_auto_check_updates(self) -> None:
+        if not self._running or not self.cfg.get('auto_check_updates', False):
+            return
+        last_ts = float(self.cfg.get('last_update_check_ts', 0.0) or 0.0)
+        if time.time() - last_ts < AUTO_CHECK_INTERVAL_SEC:
+            return
+        self.cfg['last_update_check_ts'] = time.time()
+        save_config(self.cfg)
+        self.updater.check_async(manual=False)
 
     def reset_context_manual(self) -> None:
         self._reset_context()
@@ -364,7 +442,7 @@ class MakesSenseApp:
                 suffix = res['accepted']
                 if self._raw_token and len(self._raw_token) >= 2 and self._raw_token.isupper():
                     suffix = suffix.upper()
-                self.stats['completed'] += 1
+                self._bump_stat('completed')
                 self._record(f'TAB ({self._lang}): +{suffix!r}')
                 self._last_fix = None
                 self._raw_token = (self._raw_token + suffix).split()[-1][-32:] if (self._raw_token + suffix).strip() else ''
@@ -386,7 +464,7 @@ class MakesSenseApp:
                 self._holding = True
                 self._pause_checked = True
                 reason = res.get('holdReason') or 'secret'
-                self.stats['guarded'] += 1
+                self._bump_stat('guarded')
                 self._record(f'GUARD ({self._lang}): {reason}')
                 hold_s = self.cfg.get('guard_hold_sec', 3.0)
                 self.rgb.pulse_guard(hold_s)
@@ -529,9 +607,18 @@ class MakesSenseApp:
             self._schedule(0.004, self._apply_fix, old_w, new_w, fix.get('conf', 99), ch)
             return True
 
-        # Check RU -> EN Layout Switcher ONLY AFTER Russian typo fixer found NO Russian fix!
-        if ch == ' ' and tok_space and self.cfg.get('layout_switch', True) and self.cfg.get('en_enabled', True):
-            if any(is_ru_char(c) for c in tok_space):
+        # Check fuzzy EN -> RU (+ 1 typo) and RU -> EN Layout Switcher AFTER native typo fixers found NO fix!
+        if ch == ' ' and tok_space and self.cfg.get('layout_switch', True):
+            if all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
+                sw = self.layout.check_en_to_ru_fuzzy(tok_space)
+                if sw:
+                    old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
+                    self._lang = tlang
+                    self.en.reset()
+                    self.ru.line = (self.ru.line + new_w + ' ')[-128:]
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
+                    return True
+            elif self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
                 in_ru_sent = len(self.ru.line.strip().split()) >= 2
                 sw = self.layout.check_ru_to_en(tok_space, in_ru_sentence=in_ru_sent)
                 if sw:
@@ -572,7 +659,7 @@ class MakesSenseApp:
         time.sleep(0.06)
         switch_window_layout(tlang)
         self._lang = tlang
-        self.stats['switched'] += 1
+        self._bump_stat('switched')
         self._record(f'HOTKEY_LAYOUT ({tlang.upper()}): {len(converted)} chars')
         self.hud.show_event('fix', f'Строка -> {tlang.upper()}', f'Раскладка → {tlang.upper()} | Ctrl+Shift+L', ttl_ms=2200)
         time.sleep(0.15)
@@ -592,7 +679,7 @@ class MakesSenseApp:
             new_word = new_word.upper()
         elif old_word and old_word[0].isupper() and new_word and new_word[0].islower():
             new_word = new_word[0].upper() + new_word[1:]
-        self.stats['fixed'] += 1
+        self._bump_stat('fixed')
         self._record(f'FIX ({self._lang}): {old_word} -> {new_word} ({conf}%)')
         now_m = time.monotonic()
         self._last_fix = (now_m, old_word, new_word, self._lang, False, delim)
@@ -612,7 +699,7 @@ class MakesSenseApp:
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Уверенность: {conf}% | Backspace — отменить', ttl_ms=2600)
 
     def _apply_layout_switch(self, old_word: str, new_word: str, target_lang: str) -> None:
-        self.stats['switched'] += 1
+        self._bump_stat('switched')
         self._record(f'LAYOUT ({target_lang.upper()}): {old_word} -> {new_word}')
         self._last_fix = (time.monotonic(), old_word, new_word, target_lang, True, ' ')
         self.rgb.pulse_fix()
@@ -622,6 +709,7 @@ class MakesSenseApp:
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Раскладка → {target_lang.upper()} | Backspace — отменить', ttl_ms=2600)
 
     def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False, learned: bool = False, delim: str = ' ') -> None:
+        self._bump_stat('switched' if is_layout else 'fixed', -1)
         self._record(f'REVERT: {new_word} -> {old_word}')
         if not is_layout:
             self.ru.revert_line(new_word, old_word, delim)
@@ -704,6 +792,7 @@ class MakesSenseApp:
     def _run_tray(self) -> None:
         menu = pystray.Menu(
             pystray.MenuItem('Настройки...', lambda icon, item: self.hud.open_settings(), default=True),
+            pystray.MenuItem(f'Проверить обновления (v{APP_VERSION})', lambda icon, item: (self.hud.open_settings(), self.check_updates_manual())),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
                 'Включено (Ctrl+Alt+M)',
@@ -745,6 +834,10 @@ class MakesSenseApp:
         threading.Thread(target=self._rgb_pred_loop, daemon=True, name='rgb-pred').start()
         threading.Thread(target=self._pause_loop, daemon=True, name='pause-poll').start()
         threading.Thread(target=self._run_tray, daemon=True, name='tray').start()
+        if self.cfg.get('auto_check_updates', False):
+            t = threading.Timer(8.0, self._maybe_auto_check_updates)
+            t.daemon = True
+            t.start()
         if self.start_minimized:
             self.hud.show_event('status', 'Tolk активен', 'Клик по иконке в трее — настройки | Ctrl+Alt+M — пауза', ttl_ms=3000)
         else:
@@ -754,6 +847,7 @@ class MakesSenseApp:
     def shutdown(self) -> None:
         self._running = False
         self._rgb_pred_ev.set()
+        self._flush_stats()
         self.rgb.stop()
         self.memory.save()
         self.hook.stop()

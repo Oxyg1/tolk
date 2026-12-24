@@ -22,7 +22,7 @@
     <img src="https://img.shields.io/badge/Приватность-0_Б_в_сеть-171816?style=for-the-badge" alt="0 байт в сеть" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/Лицензия-MIT-2D312F?style=for-the-badge" alt="MIT License" />
+    <img src="https://img.shields.io/badge/Лицензия-AGPLv3-2D312F?style=for-the-badge" alt="GNU AGPLv3 License" />
   </a>
 </p>
 
@@ -221,5 +221,6 @@ New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Prog
   <a href="QUALITY.md">Бенчмарки</a> ·
   <a href="SECURITY.md">Безопасность</a> ·
   <a href="CONTRIBUTING.md">Участие</a> ·
-  <a href="LICENSE">MIT License</a>
+  <a href="LICENSE">AGPL-3.0</a> ·
+  <a href="COMMERCIAL_LICENSE.md">Коммерческая лицензия</a>
 </p>
