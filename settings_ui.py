@@ -647,8 +647,8 @@ class SettingsWindow:
         tw = (CW - 14) // 2
         self.tile(CX, 98, tw, 66, 'personal_memory', 'Личная память', 'хранится только на этом ПК', OK)
         self.tile(CX + tw + 14, 98, tw, 66, 'autostart', 'Автозапуск с Windows', 'тихий старт в трее при входе', SIG)
-        self.tile(CX, 176, CW, 62, 'auto_check_updates', 'Автопроверка обновлений GitHub',
-                  'выкл по умолчанию (0 байт в сеть) · если включить, проверяет релизы 1 раз в день', OK)
+        self.tile(CX, 176, tw, 62, 'auto_check_updates', 'Автообновления GitHub', 'выкл по умолчанию · 0 байт в сеть', OK)
+        self.tile(CX + tw + 14, 176, tw, 62, 'debug_log_to_disk', 'Лог на диск (debug.log)', 'выкл по умолчанию · только в RAM', SIG)
 
         words = self.app.ru.get_user_words()
         self.text(CX + 2, 256, f'ИСКЛЮЧЕНИЯ ИЗ АВТОФИКСА ({len(words)})', 11.5, DIM, True, mono=True)
@@ -692,7 +692,7 @@ class SettingsWindow:
             return self.app.is_autostart_enabled()
         if key == 'pro_model' and not getattr(self.app.ru, 'pro_available', False):
             return False
-        default = False if key == 'auto_check_updates' else True
+        default = False if key in ('auto_check_updates', 'debug_log_to_disk') else True
         return bool(self.app.cfg.get(key, default))
 
     def _set(self, key: str, val):

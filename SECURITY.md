@@ -18,8 +18,8 @@ Tolk continues operating at 100% capability (autofix, layout switch, Tab phrase 
 
 - **All neural weights run locally on CPU** via `tolk_core.dll` (AVX2 Rust) or `tolk.wasm` (browser).
 - **No cloud API keys, no account, no analytics**.
-- **Personal dictionary & local memory** stay strictly in `%APPDATA%\Tolk` (or your portable folder) and can be cleared with one click in Settings.
-- **No keylogging**: Tolk keeps only a short rolling context window in RAM (cleared on `Enter`, window switch, click, or idle) and never writes raw keystrokes to disk.
+- **Personal dictionary & local memory** (`personal_memory.json`) stay strictly in `%APPDATA%\Tolk` (or your portable folder), can be disabled in Settings, and wiped with one click.
+- **No keylogging & RAM-only event log by default**: Tolk keeps only a short rolling context window in RAM (cleared on `Enter`, window switch, click, or idle) and never writes raw keystrokes to disk. As of `v1.2.3`, writing `debug.log` to disk is **disabled by default** (`debug_log_to_disk: false`): the UI event log lives strictly in a 50-entry RAM buffer and disappears on exit, and any leftover `debug.log` is safely removed on startup. Disk logging is opt-in only for troubleshooting.
 
 ## Password & Secret Protection
 

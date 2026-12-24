@@ -106,6 +106,7 @@ jobs:
 
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "native/tolk_setup/target/release/tolk_setup.exe" "dist/Tolk-Setup-$tag-x64.exe" -Force
+          Copy-Item "native/tolk_setup/target/release/tolk_setup.exe" "dist/Tolk-Setup-x64.exe" -Force
           Copy-Item "release/Tolk-Windows-x64.zip" "dist/Tolk-Windows-x64-Portable.zip" -Force
           Copy-Item "release/Tolk-Chrome-Extension.zip" "dist/Tolk-Chrome-Extension.zip" -Force
 
@@ -138,6 +139,7 @@ jobs:
 
           ordered = [
               f"Tolk-Setup-{tag}-x64.exe",
+              "Tolk-Setup-x64.exe",
               "Tolk-Windows-x64-Portable.zip",
               "Tolk-Pro-Model-v5.zip",
               "Tolk-Chrome-Extension.zip",
@@ -182,6 +184,7 @@ jobs:
             Every feature continues working at 100% with zero errors. Built reproducibly from source by GitHub Actions; hashes verified in `SHA256SUMS.txt`.
           files: |
             dist/Tolk-Setup-${{ steps.meta.outputs.tag }}-x64.exe
+            dist/Tolk-Setup-x64.exe
             dist/Tolk-Windows-x64-Portable.zip
             dist/Tolk-Pro-Model-v5.zip
             dist/Tolk-Chrome-Extension.zip

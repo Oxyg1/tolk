@@ -59,11 +59,26 @@ SPACE_URL = 'https://huggingface.co/spaces/Pulse114/tolk'
 STARTUP_LNK = Path(os.environ.get('APPDATA', '')) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs' / 'Startup' / 'Tolk.lnk'
 
 
+_FILE_LOG_ENABLED = False
+
+
+def set_file_logging(enabled: bool) -> None:
+    global _FILE_LOG_ENABLED
+    _FILE_LOG_ENABLED = bool(enabled)
+    if not _FILE_LOG_ENABLED:
+        try:
+            LOG_PATH.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def log(msg: str) -> None:
+    if not _FILE_LOG_ENABLED:
+        return
     try:
         with LOG_PATH.open('a', encoding='utf-8') as f:
             f.write(f'{time.strftime("%H:%M:%S")} {msg}\n')
-    except Exception:
+    except OSError:
         pass
 
 DEFAULT_CONFIG = {
@@ -89,6 +104,7 @@ DEFAULT_CONFIG = {
     'hud_ttl_ms': 4500,
     'hud_alpha': 0.95,
     'auto_check_updates': False,
+    'debug_log_to_disk': False,
     'last_update_check_ts': 0.0,
     'ignored_apps': sorted(DEFAULT_IGNORED_APPS),
 }
@@ -162,6 +178,7 @@ class MakesSenseApp:
         self.space_url = SPACE_URL
         self.start_minimized = start_minimized
         self.cfg = load_config()
+        set_file_logging(bool(self.cfg.get('debug_log_to_disk', False)))
         self.stats = load_stats()
         self._stats_lock = threading.Lock()
         self._stats_io_lock = threading.Lock()
@@ -265,6 +282,8 @@ class MakesSenseApp:
             self.ru.tone_guard_enabled = bool(val)
         elif key == 'personal_memory':
             self.ru.memory = self.memory if val else None
+        elif key == 'debug_log_to_disk':
+            set_file_logging(bool(val))
         elif key == 'pro_model':
             active = self.ru.set_pro_mode(bool(val))
             self._record(f'MODEL: {"Tolk Pro (BPE v4)" if active else "Tolk Standard (v3)"}')
@@ -828,7 +847,13 @@ class MakesSenseApp:
         self._tray.run()
 
     def run(self) -> None:
-        LOG_PATH.write_text('', encoding='utf-8')
+        disk_log = bool(self.cfg.get('debug_log_to_disk', False))
+        set_file_logging(disk_log)
+        if disk_log:
+            try:
+                LOG_PATH.write_text('', encoding='utf-8')
+            except OSError:
+                pass
         self._record('STARTING Tolk (100% local Rust RU+EN)')
         self.hook.start()
         threading.Thread(target=self._rgb_pred_loop, daemon=True, name='rgb-pred').start()
@@ -849,7 +874,9 @@ class MakesSenseApp:
         self._rgb_pred_ev.set()
         self._flush_stats()
         self.rgb.stop()
-        self.memory.save()
+        if self.cfg.get('personal_memory', True):
+            self.memory.save()
+        self.recent_events.clear()
         self.hook.stop()
         if self._tray:
             self._tray.stop()
