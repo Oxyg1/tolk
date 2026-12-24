@@ -1,11 +1,12 @@
 //! 100% Original Native Rust English Engine (EnCore v1 SwiGLU+RoPE + QWERTY physics typo fixer).
 //! Zero Node.js, zero third-party binaries. Works identically on Windows AVX-512 DLL and WebAssembly!
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+use crate::compact::{FlatIndex, FlatMapU32, FlatSetU64, FlatWords};
 use crate::fixer::{fnv64};
 use crate::transformer::{log_softmax, Transformer};
 
@@ -64,11 +65,11 @@ fn dl2(a: &[char], b: &[char]) -> usize {
 }
 
 pub struct EnEngine {
-    pub words: Vec<String>,
-    pub freq: HashMap<u64, u32>,
-    pub dict_words: HashSet<u64>,
-    pub valid_prefixes: HashSet<u64>,
-    pub del1: HashMap<u64, Vec<u32>>,
+    pub words: FlatWords,
+    pub freq: FlatMapU32,
+    pub dict_words: FlatSetU64,
+    pub valid_prefixes: FlatSetU64,
+    pub del1: FlatIndex,
     pub adj: HashMap<char, Vec<char>>,
     pub core: Option<Transformer>,
     pub c2i: HashMap<char, usize>,
@@ -79,8 +80,8 @@ pub struct EnEngine {
 impl EnEngine {
     pub fn empty() -> Self {
         Self {
-            words: Vec::new(), freq: HashMap::new(), dict_words: HashSet::new(),
-            valid_prefixes: HashSet::new(), del1: HashMap::new(), adj: build_qwerty_adj(),
+            words: FlatWords::default(), freq: FlatMapU32::default(), dict_words: FlatSetU64::default(),
+            valid_prefixes: FlatSetU64::default(), del1: FlatIndex::default(), adj: build_qwerty_adj(),
             core: None, c2i: HashMap::new(), i2c: Vec::new(), end_ids: Vec::new(),
         }
     }
@@ -96,6 +97,11 @@ impl EnEngine {
     pub fn load_dict_bytes(&mut self, raw: &[u8]) {
         if raw.len() < 8 || &raw[0..4] != b"NRD1" { return; }
         let n = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
+        let mut words = FlatWords::with_capacity(n, raw.len().saturating_sub(n * 5));
+        let mut freq_pairs: Vec<(u64, u32)> = Vec::with_capacity(n);
+        let mut dict_v: Vec<u64> = Vec::with_capacity(n);
+        let mut pref_v: Vec<u64> = Vec::with_capacity(120000);
+        let mut del1_pairs: Vec<(u64, u32)> = Vec::with_capacity(200000);
         let mut p = 8usize;
         let mut tmp = String::with_capacity(32);
         for _ in 0..n {
@@ -105,34 +111,40 @@ impl EnEngine {
             p += 5;
             if p + wlen > raw.len() { break; }
             if let Ok(w) = std::str::from_utf8(&raw[p..p + wlen]) {
-                let wid = self.words.len() as u32;
+                let wid = words.len() as u32;
                 let wh = fnv64(w);
-                self.words.push(w.to_string());
-                self.freq.insert(wh, cnt);
-                self.dict_words.insert(wh);
-                if self.words.len() <= 30000 {
+                words.push(w);
+                freq_pairs.push((wh, cnt));
+                dict_v.push(wh);
+                if words.len() <= 30000 {
                     let b = w.as_bytes();
                     for k in 2..b.len().min(10) {
                         if let Ok(pr) = std::str::from_utf8(&b[..k]) {
-                            self.valid_prefixes.insert(fnv64(pr));
+                            pref_v.push(fnv64(pr));
                         }
                     }
-                    if b.len() >= 4 && self.words.len() <= 28000 {
+                    if b.len() >= 4 && words.len() <= 28000 {
                         for i in 0..b.len() {
                             tmp.clear();
                             tmp.push_str(&w[..i]);
                             tmp.push_str(&w[i + 1..]);
-                            self.del1.entry(fnv64(&tmp)).or_default().push(wid);
+                            del1_pairs.push((fnv64(&tmp), wid));
                         }
                     }
                 }
             }
             p += wlen;
         }
+        words.shrink_to_fit();
+        self.words = words;
+        self.freq = FlatMapU32::from_pairs(freq_pairs);
+        self.dict_words = FlatSetU64::from_vec(dict_v);
+        self.valid_prefixes = FlatSetU64::from_vec(pref_v);
+        self.del1 = FlatIndex::from_pairs(del1_pairs, usize::MAX);
     }
 
     pub fn load_core_bytes(&mut self, raw: &[u8]) {
-        if let Some(t) = Transformer::load(raw, b"NRC2") {
+        if let Some(mut t) = Transformer::load(raw, b"NRC2") {
             self.c2i.clear();
             self.i2c.clear();
             self.i2c.push('\0');
@@ -144,6 +156,7 @@ impl EnEngine {
             for ch in [' ', '.', ',', '!', '?', ';', ':', '\n'] {
                 if let Some(&id) = self.c2i.get(&ch) { self.end_ids.push(id); }
             }
+            t.vocab_raw = String::new();
             self.core = Some(t);
         }
     }
@@ -155,7 +168,7 @@ impl EnEngine {
 
     #[inline]
     pub fn raw_freq(&self, w: &str) -> u32 {
-        self.freq.get(&fnv64(w)).copied().unwrap_or(0)
+        self.freq.get(&fnv64(w)).unwrap_or(0)
     }
 
     fn core_feed(&mut self, text: &str) -> usize {
@@ -335,7 +348,7 @@ impl EnEngine {
                         let cand = &self.words[wid as usize];
                         let cc: Vec<char> = cand.chars().collect();
                         let d = dl2(&chars, &cc);
-                        if d <= 2 { let fr = self.raw_freq(cand); add(&mut cands, cand.clone(), if d == 1 { 0.5 } else { -0.8 }, fr); }
+                        if d <= 2 { let fr = self.raw_freq(cand); add(&mut cands, cand.to_string(), if d == 1 { 0.5 } else { -0.8 }, fr); }
                     }
                 }
             }

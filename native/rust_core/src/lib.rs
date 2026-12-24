@@ -1,5 +1,6 @@
 mod abstention;
 mod bpe;
+mod compact;
 mod vsyo;
 mod rank;
 mod right_ctx;

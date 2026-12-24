@@ -109,7 +109,7 @@ impl RuEngine {
                             && self.is_valid(w)
                             && !ranked.iter().any(|r| r.word == *w)
                         {
-                            extra.push(w.clone());
+                            extra.push(w.to_string());
                         }
                     }
                 }

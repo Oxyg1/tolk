@@ -7,6 +7,7 @@ use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+use crate::compact::{FlatIndex, FlatIndexU16, FlatMapU32, FlatSetU64, FlatWords};
 use crate::en_fixer::EnEngine;
 use crate::transformer::{log_softmax, Transformer};
 
@@ -246,12 +247,12 @@ pub fn norm_keep_yo(s: &str) -> String {
 pub struct RuEngine {
     pub valid_hashes: Vec<u64>,
     pub user_valid: HashSet<u64>,
-    pub words: Vec<String>,
-    pub freq: HashMap<u64, u32>,
-    pub dict_words: HashSet<u64>,
-    pub valid_prefixes: HashSet<u64>,
-    pub del1: HashMap<u64, Vec<u32>>,
-    pub anagrams: HashMap<u64, Vec<u32>>,
+    pub words: FlatWords,
+    pub freq: FlatMapU32,
+    pub dict_words: FlatSetU64,
+    pub valid_prefixes: FlatSetU64,
+    pub del1: FlatIndex,
+    pub anagrams: FlatIndex,
     pub adj: HashMap<char, Vec<char>>,
     pub eyo_safe: HashMap<u64, String>,
     pub eyo_ctx: HashMap<u64, String>,
@@ -265,7 +266,7 @@ pub struct RuEngine {
     pub phrase: Option<Transformer>,
     pub phrase_vocab: Vec<String>,
     pub phrase_w2i: HashMap<u64, usize>,
-    pub phrase_prefix: HashMap<u64, Vec<u16>>,
+    pub phrase_prefix: FlatIndexU16,
     pub phrase_word_mask: Vec<bool>,
     pub phrase_pro: Option<crate::bpe::BpePhrase>,
     pub use_pro: bool,
@@ -278,14 +279,14 @@ pub struct RuEngine {
 impl RuEngine {
     pub fn empty() -> Self {
         Self {
-            valid_hashes: Vec::new(), user_valid: HashSet::new(), words: Vec::new(),
-            freq: HashMap::new(), dict_words: HashSet::new(), valid_prefixes: HashSet::new(),
-            del1: HashMap::new(), anagrams: HashMap::new(), adj: build_adj(),
+            valid_hashes: Vec::new(), user_valid: HashSet::new(), words: FlatWords::default(),
+            freq: FlatMapU32::default(), dict_words: FlatSetU64::default(), valid_prefixes: FlatSetU64::default(),
+            del1: FlatIndex::default(), anagrams: FlatIndex::default(), adj: build_adj(),
             eyo_safe: HashMap::new(), eyo_ctx: HashMap::new(),
             eyo_enabled: false, grammar_enabled: true, multi_word_enabled: true,
             core: None, core_c2i: HashMap::new(), core_i2c: vec!['\0'], core_end_ids: vec![0usize],
             phrase: None, phrase_vocab: Vec::new(), phrase_w2i: HashMap::new(),
-            phrase_prefix: HashMap::new(), phrase_word_mask: Vec::new(),
+            phrase_prefix: FlatIndexU16::default(), phrase_word_mask: Vec::new(),
             phrase_pro: None, use_pro: false,
             guard: None, en: EnEngine::empty(),
             cur_ambig: None, prev_ambig: None,
@@ -318,9 +319,15 @@ impl RuEngine {
     pub fn load_dict_bytes(&mut self, raw: &[u8]) {
         if raw.len() < 8 || &raw[0..4] != b"NRD1" { return; }
         let n = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
-        self.words.reserve(n);
-        self.freq.reserve(n);
-        self.dict_words.reserve(46000);
+        let mut words = FlatWords::with_capacity(n, raw.len().saturating_sub(n * 5));
+        let mut freq_pairs: Vec<(u64, u32)> = Vec::with_capacity(n);
+        let mut dict_v: Vec<u64> = Vec::with_capacity(65000.min(n));
+        let mut pref_v: Vec<u64> = Vec::with_capacity(260000);
+        #[cfg(not(target_arch = "wasm32"))]
+        let (del1_cap, del1_bkt) = (220000usize, 14usize);
+        #[cfg(target_arch = "wasm32")]
+        let (del1_cap, del1_bkt) = (65000usize, 12usize);
+        let mut del1_pairs: Vec<(u64, u32)> = Vec::with_capacity(del1_cap.min(n) * 8);
         let mut p = 8usize;
         let mut tmp = String::with_capacity(64);
         let mut chars: Vec<char> = Vec::with_capacity(32);
@@ -331,46 +338,53 @@ impl RuEngine {
             p += 5;
             if p + wlen > raw.len() { break; }
             if let Ok(w) = std::str::from_utf8(&raw[p..p + wlen]) {
-                let wid = self.words.len() as u32;
+                let wid = words.len() as u32;
                 let wh = fnv64(w);
-                self.words.push(w.to_string());
-                self.freq.insert(wh, cnt);
+                words.push(w);
+                freq_pairs.push((wh, cnt));
                 chars.clear();
                 chars.extend(w.chars());
                 if idx < 65000 {
-                    self.dict_words.insert(wh);
+                    dict_v.push(wh);
                     tmp.clear();
                     for &c in &chars[..chars.len().saturating_sub(1)] {
                         tmp.push(c);
-                        self.valid_prefixes.insert(fnv64(&tmp));
+                        pref_v.push(fnv64(&tmp));
                     }
                 }
-                #[cfg(not(target_arch = "wasm32"))]
-                let (del1_cap, del1_bkt) = (220000usize, 14usize);
-                #[cfg(target_arch = "wasm32")]
-                let (del1_cap, del1_bkt) = (65000usize, 12usize);
                 if idx < del1_cap && chars.len() >= 3 {
                     for i in 0..chars.len() {
                         tmp.clear();
                         for (k, &c) in chars.iter().enumerate() { if k != i { tmp.push(c); } }
-                        let e = self.del1.entry(fnv64(&tmp)).or_default();
-                        if e.len() < del1_bkt { e.push(wid); }
+                        del1_pairs.push((fnv64(&tmp), wid));
                     }
-                }
-                if chars.len() >= 4 {
-                    chars.sort_unstable();
-                    tmp.clear();
-                    for &c in &chars { tmp.push(c); }
-                    let e = self.anagrams.entry(fnv64(&tmp)).or_default();
-                    if e.len() < 6 { e.push(wid); }
                 }
             }
             p += wlen;
         }
+        words.shrink_to_fit();
+        self.words = words;
+        self.freq = FlatMapU32::from_pairs(freq_pairs);
+        self.dict_words = FlatSetU64::from_vec(dict_v);
+        self.valid_prefixes = FlatSetU64::from_vec(pref_v);
+        self.del1 = FlatIndex::from_pairs(del1_pairs, del1_bkt);
+
+        let mut ana_pairs: Vec<(u64, u32)> = Vec::with_capacity(self.words.len());
+        for wid in 0..self.words.len() {
+            chars.clear();
+            chars.extend(self.words[wid].chars());
+            if chars.len() >= 4 {
+                chars.sort_unstable();
+                tmp.clear();
+                for &c in &chars { tmp.push(c); }
+                ana_pairs.push((fnv64(&tmp), wid as u32));
+            }
+        }
+        self.anagrams = FlatIndex::from_pairs(ana_pairs, 6);
     }
 
     pub fn load_core_bytes(&mut self, raw: &[u8]) {
-        if let Some(c) = Transformer::load(raw, b"NRC2") {
+        if let Some(mut c) = Transformer::load(raw, b"NRC2") {
             self.core_c2i.clear();
             self.core_i2c = vec!['\0'];
             self.core_end_ids = vec![0usize];
@@ -381,16 +395,18 @@ impl RuEngine {
             for ch in " .,!?;:)-\"'".chars() {
                 if let Some(&tid) = self.core_c2i.get(&ch) { self.core_end_ids.push(tid); }
             }
+            c.vocab_raw = String::new();
             self.core = Some(c);
         }
     }
 
     pub fn load_phrase_bytes(&mut self, raw: &[u8]) {
-        if let Some(p) = Transformer::load(raw, b"NRP1") {
+        if let Some(mut p) = Transformer::load(raw, b"NRP1") {
             self.phrase_vocab = p.vocab_raw.split('\n').map(|s| s.to_string()).collect();
+            p.vocab_raw = String::new();
             self.phrase_w2i.clear();
-            self.phrase_prefix.clear();
             self.phrase_word_mask = vec![false; self.phrase_vocab.len()];
+            let mut pref_pairs: Vec<(u64, u16)> = Vec::with_capacity(self.phrase_vocab.len() * 5);
             let mut pref = String::with_capacity(32);
             for (tid, w) in self.phrase_vocab.iter().enumerate() {
                 self.phrase_w2i.insert(fnv64(w), tid);
@@ -404,11 +420,12 @@ impl RuEngine {
                     for k in 0..lim {
                         pref.push(chars[k]);
                         if k >= 1 && k + 1 < chars.len() {
-                            self.phrase_prefix.entry(fnv64(&pref)).or_default().push(tid as u16);
+                            pref_pairs.push((fnv64(&pref), tid as u16));
                         }
                     }
                 }
             }
+            self.phrase_prefix = FlatIndexU16::from_pairs(pref_pairs);
             self.phrase = Some(p);
         }
     }
@@ -474,7 +491,7 @@ impl RuEngine {
 
     #[inline]
     pub fn raw_freq(&self, norm_w: &str) -> u32 {
-        self.freq.get(&fnv64(norm_w)).copied().unwrap_or(0)
+        self.freq.get(&fnv64(norm_w)).unwrap_or(0)
     }
 
     #[inline]
@@ -710,7 +727,7 @@ impl RuEngine {
                 return bp.complete_prefix(prefix_before, wlow, eyo);
             }
         }
-        let Some(cand_ids) = self.phrase_prefix.get(&fnv64(wlow)).cloned() else { return (String::new(), 0.0); };
+        let Some(cand_ids) = self.phrase_prefix.get(&fnv64(wlow)).map(|s| s.to_vec()) else { return (String::new(), 0.0); };
         // Selective-row projection: compute dot products ONLY for words matching wlow!
         if !self.phrase_forward(prefix_before, false) { return (String::new(), 0.0); }
         let mut pool: Vec<usize> = cand_ids.into_iter().map(|x| x as usize).collect();
@@ -990,7 +1007,7 @@ impl RuEngine {
                         }
                     }
                     let eb_an = if dbl_swap { 0.62 } else { -1.0 };
-                    add(&mut cands, cand.clone(), (fr as f32) * if dbl_swap { 2.0 } else { 1.1 }, fr, eb_an);
+                    add(&mut cands, cand.to_string(), (fr as f32) * if dbl_swap { 2.0 } else { 1.1 }, fr, eb_an);
                 }
             }
         }
@@ -1004,7 +1021,7 @@ impl RuEngine {
                         let (d, is_a) = dl1(&chars, &cc, &self.adj);
                         if d == 1 && !is_a {
                             let fr = self.freq_of(cand);
-                            add(&mut cands, cand.clone(), (fr as f32) * 1.2, fr, 0.4);
+                            add(&mut cands, cand.to_string(), (fr as f32) * 1.2, fr, 0.4);
                         }
                     }
                 }
@@ -1070,7 +1087,7 @@ impl RuEngine {
                                         *prev = (f as f32, f, 0.38);
                                     }
                                 }
-                                None => { cands.insert(w.clone(), (f as f32, f, 0.38)); }
+                                None => { cands.insert(w.to_string(), (f as f32, f, 0.38)); }
                             }
                         }
                     }
@@ -1121,7 +1138,7 @@ impl RuEngine {
                     for &wid in list {
                         let cand = &self.words[wid as usize];
                         let cc: Vec<char> = cand.chars().collect();
-                        if dl1(dc, &cc, &self.adj).0 == 1 { let fr = self.freq_of(cand); add(cand.clone(), (fr as f32) * 1.3, fr, 0.2); }
+                        if dl1(dc, &cc, &self.adj).0 == 1 { let fr = self.freq_of(cand); add(cand.to_string(), (fr as f32) * 1.3, fr, 0.2); }
                     }
                 }
             }
@@ -1142,7 +1159,7 @@ impl RuEngine {
                         if dl2(chars, &cc) <= 2 {
                             let fr = self.freq_of(cand);
                             let min_sw = if chars.len() >= 7 { 3 } else { 25 };
-                            if fr >= min_sw { add(cand.clone(), (fr as f32) * 1.5, fr, 0.55); }
+                            if fr >= min_sw { add(cand.to_string(), (fr as f32) * 1.5, fr, 0.55); }
                         }
                     }
                 }
@@ -1221,7 +1238,7 @@ impl RuEngine {
                             let w = &self.words[id as usize];
                             let f = self.raw_freq(w);
                             if f >= min_freq && self.is_valid(w) {
-                                add(w.clone(), f as f32, f, 0.44);
+                                add(w.to_string(), f as f32, f, 0.44);
                             }
                         }
                     }
@@ -1268,7 +1285,7 @@ impl RuEngine {
                             if dl2(chars, &cc) <= 2 {
                                 let fr = self.freq_of(cand);
                                 let min_d2 = if chars.len() >= 8 { 5 } else { 40 };
-                                if fr >= min_d2 { add(cand.clone(), (fr as f32) * 1.0, fr, if chars.len() >= 8 { 0.25 } else { -1.1 }); }
+                                if fr >= min_d2 { add(cand.to_string(), (fr as f32) * 1.0, fr, if chars.len() >= 8 { 0.25 } else { -1.1 }); }
                             }
                         }
                     }
