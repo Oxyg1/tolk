@@ -213,8 +213,6 @@ New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Prog
 | **RuGuard** | Локальный анти-слив секретов и тона | 524K hashed 3/4-gram INT8 | `512 КБ` | `< 0,1 мс` |
 | **EnCore v1** | EN автодополнение и QWERTY-автофикс | 5-layer SwiGLU + RoPE (`536K`) | `545 КБ` | `0,6–0,8 мс` |
 
-> Вдохновлено проектом [makes-sense/keyboard](https://huggingface.co/spaces/makes-sense/keyboard), полностью переработано и обучено с нуля на Rust под морфологию, раскладки и сленг русского языка, смешанный EN/RU набор в коде и локальную защиту от утечек.
-
 ---
 
 <p align="center">
