@@ -18,10 +18,37 @@
 
 ---
 
-## Живое демо (12 секунд)
+## Как это работает на деле
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-layout.gif" alt="Раскладка без Backspace" width="100%" /><br/>
+      <b>Раскладка без Backspace</b><br/>
+      <sub><code>Ghbdtn</code> → <code>Привет</code> одним нажатием пробела</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-typo.gif" alt="Опечатки за 0,84 мс" width="100%" /><br/>
+      <b>Опечатки за 0,84 мс на CPU</b><br/>
+      <sub><code>Спсаибо</code> → <code>Спасибо</code> прямо при наборе</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-context.gif" alt="Понимание контекста фразы" width="100%" /><br/>
+      <b>Контекст и грамматика</b><br/>
+      <sub><code>пять минту</code> → <code>минут</code> · <code>одну минту</code> → <code>минуту</code></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-guard.gif" alt="Enter Guard блокирует утечку API-ключа" width="100%" /><br/>
+      <b>Enter Guard (локальная защита)</b><br/>
+      <sub>Ловит API-ключи, пароли и резкий тон до нажатия Enter</sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
-  <img src="docs/tolk-readme-demo.gif" alt="Tolk: исправление опечаток, раскладка ghbdtn, фразы по Tab и Enter Guard" width="90%" />
+  <img src="docs/assets/demo-tab.gif" alt="Дополнение фраз по Tab" width="72%" />
 </p>
 
 > **Попробовать прямо сейчас в браузере (0 внешних запросов, локальные шрифты + Rust WASM):** [huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)
@@ -40,6 +67,10 @@
 ---
 
 ## Проверьте 0 байт в сеть за 30 секунд
+
+<p align="center">
+  <img src="docs/assets/card-architecture.png" alt="Архитектура Tolk — 0 байт отправлено в сеть" width="88%" />
+</p>
 
 Любому перехватчику клавиатуры нельзя верить на слово. Заблокируйте `Tolk.exe` в Брандмауэре Windows одной командой PowerShell:
 

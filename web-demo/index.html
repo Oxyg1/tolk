@@ -1,245 +1,90 @@
 <!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tolk: локальная нейро-клавиатура для Windows и браузера</title>
-<meta name="description" content="Умный локальный нейро-Т9 для Windows и браузера. Четыре INT8-нейросети на Rust, 1.3 мс на CPU, защита Enter Guard от слива паролей и API-ключей, ноль байт в сеть.">
-<meta property="og:title" content="Tolk: локальная нейро-клавиатура для Windows и браузера">
-<meta property="og:description" content="Четыре INT8-модели на Rust, автофикс опечаток, раскладка ghbdtn в привет, Enter Guard и живая подсветка OpenRGB. Ноль байт в сеть.">
-<meta property="og:image" content="./og-banner.png">
-<link rel="icon" href="./favicon.svg" type="image/svg+xml">
-<link rel="icon" href="./favicon.ico" sizes="any">
-<link rel="stylesheet" href="./landing.css">
-</head>
-<body>
-<header class="site-header">
-  <div class="wrap header-inner">
-    <a href="#top" class="brand" aria-label="Tolk, на главную">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="24" height="24" aria-hidden="true">
-        <rect x="20" y="20" width="216" height="60" rx="16" fill="#F2EDE6"/>
-        <rect x="98" y="100" width="60" height="136" rx="16" fill="#F2EDE6"/>
-        <circle cx="206" cy="206" r="28" fill="#F4562F"/>
-      </svg>
-      <span>TOLK</span>
-    </a>
-    <nav class="nav-links" aria-label="Разделы страницы">
-      <a href="#demo">Демо</a>
-      <a href="#guard">Enter Guard</a>
-      <a href="#benchmarks">Тесты</a>
-      <a href="./lab.html">Лаборатория</a>
-      <a href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">GitHub</a>
-    </nav>
-    <a class="header-cta" href="#install">Установить</a>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOLK — Локальная нейроклавиатура для Windows</title>
+<meta name="description" content="TOLK исправляет опечатки, меняет раскладку, понимает контекст и удерживает утечки до нажатия Enter. 100% локально, 0 Б в сеть.">
+<meta property="og:image" content="./og-banner.png"><meta property="og:title" content="TOLK — Локальная нейроклавиатура для Windows"><link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="pearl.css">
+<link rel="stylesheet" href="compact.css">
+<link rel="stylesheet" href="demo-studio.css">
+<link rel="stylesheet" href="landing-studio.css">
+<script type="module" src="pearl.js"></script>
+</head><body class="home studio-mode">
+<header><div class="wrap"><a class="wordmark" aria-label="TOLK, на главную" href="./">TOLK<i></i></a><nav id="nav"><a href="./" data-tab="0">Обзор</a><a href="lab.html" data-tab="1">Демо</a><a href="lab.html#inside" data-tab="2">Внутри модели</a><a href="./#faq" data-tab="3">Вопросы</a></nav><div class="head-actions"><button id="themeToggle" type="button" class="theme-btn" aria-pressed="false" title="Переключить тему" aria-label="Переключить светлую и тёмную тему"><svg class="ic sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="ic moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><span class="theme-lbl">Тёмная</span></button><a class="git" target="_blank" rel="noopener noreferrer" href="https://github.com/Oxyg1/tolk"><svg class="ic github" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.66 22.61c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.03 1.77 2.71 1.26 3.37.96.11-.75.41-1.26.74-1.55-2.57-.29-5.28-1.29-5.28-5.73 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.11-3.08 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.8 0c2.22-1.5 3.2-1.19 3.2-1.19.63 1.6.23 2.78.11 3.08.75.82 1.2 1.85 1.2 3.12 0 4.45-2.71 5.43-5.3 5.72.42.36.79 1.07.79 2.16v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>GitHub<svg class="ic ext" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div><button id="menu" aria-label="Меню" aria-expanded="false" aria-controls="nav"><svg class="ic menu" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h20M2 16h20"/></svg></button></div></header>
+<main>
+<section class="hero wrap studio-hero">
+ <div class="pitch">
+  <div class="label emerald"><i class="led"></i> Локальная нейросеть · 0 Б в сеть</div>
+  <h1>Печатайте<br>свободно<span>.</span></h1>
+  <p>TOLK исправляет опечатки, меняет раскладку, понимает контекст и&nbsp;удерживает утечки до&nbsp;нажатия Enter.</p>
+  <div class="actions">
+   <a class="btn orange" target="_blank" rel="noopener noreferrer" href="https://github.com/Oxyg1/tolk/releases/download/v1.1.1/Tolk-Setup-v1.1.1-x64.exe"><svg class="ic win" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg>Скачать для Windows</a>
+   <a href="lab.html" class="btn outline"><svg class="ic play" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" d="M6 4.5q0-2 2-.9l12 7.5q1.5.9 0 1.8L8 20.4q-2 1.1-2-.9Z"/></svg>Попробовать в браузере</a>
   </div>
-</header>
+  <div class="muted fine">v1.1.1 &nbsp;•&nbsp; Windows x64 &nbsp;•&nbsp; 0,84 мс на CPU &nbsp;•&nbsp; Бесплатно · Open Source</div>
+ </div>
+ <div class="exhibit">
+  <div class="paper"></div>
+  <div class="board"><img id="photo" alt="Механическая клавиатура с оранжевым пробелом TOLK" src="assets/board1.webp" fetchpriority="high"><img class="cap" alt="" style="left:16.7832%;top:34.8800%;--delay:-0.0s" src="assets/cap0.webp"><img class="cap" alt="" style="left:23.7762%;top:22.2400%;--delay:-1.1s" src="assets/cap1.webp"><img class="cap" alt="" style="left:33.6830%;top:27.8400%;--delay:-2.2s" src="assets/cap2.webp"><img class="cap" alt="" style="left:41.8415%;top:16.9600%;--delay:-3.3s" src="assets/cap3.webp"></div>
+  <div class="language" aria-label="Раскладка клавиатуры" role="group"><svg class="ic key" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1m3.45 0h.1m3.45 0h.1m3.45 0h.1M19 9h.1M5 12h.1m3.45 0h.1m3.45 0h.1m3.45 0h.1M19 12h.1M9 15h6"/></svg><button aria-pressed="true" data-lang="1">RU</button><button aria-pressed="false" data-lang="0">EN</button></div>
+ </div>
+</section>
 
-<main id="top">
-  <section class="hero" aria-label="Главный экран">
-    <div class="wrap hero-grid">
-      <div>
-        <h1>Клавиатура с локальным ИИ.</h1>
-        <p class="hero-sub">Локальный нейро-Т9 для Windows и браузера. Исправляет русские опечатки, переключает раскладку и тормозит случайный слив ключей за 1.3 мс. Ноль байт в сеть.</p>
-        <div class="hero-actions">
-          <a class="btn-primary" href="#demo">Попробовать в браузере</a>
-          <a class="btn-secondary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener">Скачать для Windows</a>
-        </div>
-      </div>
-      <figure class="hero-figure">
-        <div class="photo-frame">
-          <img src="./assets/hero-keyboard.webp" width="1600" height="900" fetchpriority="high"
-            alt="Темная механическая клавиатура с оранжевой подсветкой трех предсказанных клавиш и зеленой подсветкой Tab">
-        </div>
-        <figcaption class="photo-caption">Нативный HID-драйвер (включая закрытые клавиатуры вроде AJAZZ AK980 по USB и 2.4G без OpenRGB) + OpenRGB SDK подсвечивают топ-3 предсказанные клавиши прямо во время набора.</figcaption>
-      </figure>
-    </div>
-  </section>
+<!-- BRIGHT STUDIO PRESENTATION FILM SHOWCASE (REPLACES OLD DIVE CHIP BANNER!) -->
+<section class="wrap film-showcase" id="benchmarks">
+ <div class="film-copy">
+  <div class="label emerald"><i class="led"></i> Презентация · 01:06</div>
+  <h2>Всё о TOLK за&nbsp;минуту<span>.</span></h2>
+  <p>Раскладка и&nbsp;опечатки без Backspace, выбор слова по&nbsp;контексту, защита Enter Guard и&nbsp;полная работа без интернета.</p>
+  <button class="btn orange" id="watch" type="button"><svg class="ic play" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" d="M6 4.5q0-2 2-.9l12 7.5q1.5.9 0 1.8L8 20.4q-2 1.1-2-.9Z"/></svg>Смотреть презентацию <small>01:06</small></button>
+  <div class="fine muted">Медиана 0,84 мс · 100 замеров на Ryzen 5 7500F · Windows x64</div>
+ </div>
+ <button class="film-poster" id="posterPlay" type="button" aria-label="Запустить презентацию TOLK (01:06)">
+  <img loading="lazy" src="assets/presentation-poster.webp" alt="Кадр из презентации TOLK: разбор опечатки МИНТУ">
+  <span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>
+ </button>
+</section>
+<dialog id="film"><button aria-label="Закрыть" id="close"><svg class="ic close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button><video controls playsinline preload="metadata" poster="assets/presentation-poster.webp" src="assets/presentation.mp4" aria-label="TOLK. Презентация продукта"></video></dialog>
 
-  <section id="demo" class="bench-section" aria-label="Живое WebAssembly-демо">
-    <div class="wrap">
-      <div class="section-head">
-        <h2>Посмотрите, как думает модель</h2>
-        <p class="section-sub">Ниже работает настоящий Rust WebAssembly движок прямо в вашей вкладке. Толщина дуг показывает реальную вероятность следующих клавиш, а линия пути слова по клавиатуре перестраивается при исправлении.</p>
-        <p class="status-line" role="status"><i id="dot" class="status-dot" aria-hidden="true"></i><span id="st">Загружаю нейросети в ваш браузер...</span></p>
-      </div>
+<!-- CAPABILITIES (ALL 5 SUPERPOWERS, HIGH CONTRAST, TIGHT RHYTHM) -->
+<section class="wrap examples studio-examples" id="examples">
+ <div>
+  <div class="label">Возможности</div>
+  <h2>Пишите как<br>привыкли<span>.</span></h2>
+  <p>Нажмите на любой сценарий, чтобы сразу проверить его в&nbsp;браузере на живой локальной модели.</p>
+ </div>
+ <div class="cases">
+  <a href="lab.html?example=typo"><small>Опечатка</small><span><s>Спсаибо</s> Спасибо</span><svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+  <a href="lab.html?example=layout"><small>Раскладка</small><span><s>Ghbdtn</s> Привет</span><svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+  <a href="lab.html?example=five"><small>Контекст</small><span>пять <s>минту</s> минут</span><svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+  <a href="lab.html?example=grammar"><small>Грамматика</small><span>Всё <s>получиться</s> получится</span><svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+  <a href="lab.html?example=guard"><small>Enter Guard</small><span><s>OPENAI_KEY=sk-…</s> Удержано</span><svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+ </div>
+</section>
 
-      <ol class="steps" id="steps">
-        <li class="on">Читает буквы</li>
-        <li>Проверяет слово</li>
-        <li>Исправляет</li>
-        <li>Угадывает дальше</li>
-      </ol>
-      <p class="why" id="why" aria-live="polite">Смотрите: дуги показывают топ-5 вероятных следующих клавиш, а линия рисует путь слова.</p>
-      <canvas id="c" class="bench-canvas" role="img" aria-label="Интерактивная клавиатура: дуги вероятностей следующих букв и морфинг пути исправленного слова"></canvas>
+<!-- COMPACT, NON-INTRUSIVE "INSIDE MODEL" EDITORIAL STRIP (NO GIANT BLACK WALL!) -->
+<section class="wrap inside-strip">
+ <div class="strip-left">
+  <div class="micro-caps" aria-hidden="true"><span>М</span><span>И</span><span>Н</span><span class="c">Т</span><span class="c">У</span><i class="arr">→</i><span class="m">минут · 99,6%</span></div>
+  <div>
+   <h3>Как нейросеть выбирает слово?</h3>
+   <p>Переключите «пять» и «одну» и проследите за вниманием всех 6&nbsp;слоёв RuPhrase v3.</p>
+  </div>
+ </div>
+ <a href="lab.html#inside" class="btn outline strip-cta">Открыть разбор 6 слоёв <svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+</section>
 
-      <div class="bench-input-group">
-        <label class="field-label" for="in">Введите текст (Space правит, Backspace откатывает, Tab дописывает, Enter проверяет секреты)</label>
-        <div class="input-row">
-          <input id="in" class="bench-input" placeholder="ghbdtn rfr ltkf, препятвсия, знае тгде, доброе (+Tab), sk-proj-... (+Enter)" autocomplete="off" autocorrect="off" spellcheck="false" disabled>
-          <button id="tab-btn" class="btn-tab" type="button" hidden></button>
-          <button id="auto" class="btn-primary" type="button" disabled>Автодемо</button>
-        </div>
-      </div>
+<!-- 4-METRIC PROOF BAR -->
+<section class="wrap metrics-bar" aria-label="Ключевые характеристики">
+ <div><strong>0,84 мс</strong><span>медиана отклика на CPU</span></div>
+ <div><strong>0 Б в сеть</strong><span>текст не покидает ПК</span></div>
+ <div><strong>~20 МБ</strong><span>4 локальные INT8-модели</span></div>
+ <div><strong>Бесплатно</strong><span>открытый код на GitHub</span></div>
+</section>
 
-      <div class="demo-chips" role="group" aria-label="Быстрые примеры">
-        <button class="chip" type="button" data-try="ghbdtn rfr ltkf " disabled>ghbdtn rfr ltkf &rarr; раскладка</button>
-        <button class="chip" type="button" data-try="это препятвсия " disabled>препятвсия &rarr; препятствия</button>
-        <button class="chip" type="button" data-try="он не знае тгде " disabled>знае тгде &rarr; знает где</button>
-        <button class="chip" type="button" data-try="какдела " disabled>какдела &rarr; как дела</button>
-        <button class="chip" type="button" data-try="одеть куртку " disabled>одеть куртку &rarr; надеть</button>
-        <button class="chip" type="button" data-try="доброе \t" disabled>доброе (+Tab)</button>
-        <button class="chip" type="button" data-try="ключ sk-proj-DEMO123456789012\n" disabled>sk-proj-... (+Enter Guard)</button>
-      </div>
-
-      <div class="readouts">
-        <div class="readout-col">
-          <h3>Кандидаты на исправление</h3>
-          <div id="cand"><p class="muted-note">Появятся после первого пробела с опечаткой.</p></div>
-        </div>
-        <div class="readout-col">
-          <h3>Следующее слово</h3>
-          <div id="next"><p class="muted-note">Ожидаю ввод...</p></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section id="guard" class="guard-section reveal" aria-label="Enter Guard и физическая подсветка">
-    <div class="wrap guard-grid">
-      <figure class="guard-figure">
-        <div class="photo-frame">
-          <img src="./assets/enter-guard.webp" width="1280" height="960" loading="lazy"
-            alt="Крупный план клавиши Enter с красной предупреждающей подсветкой на темной механической клавиатуре">
-        </div>
-        <figcaption class="photo-caption">Клавиша Enter вспыхивает красным и задерживает отправку на три секунды, пока вы не подтвердите повторно.</figcaption>
-      </figure>
-      <div class="guard-copy">
-        <h2>Защита до того, как сообщение уйдет в сеть</h2>
-        <p>Tolk работает на уровне системного перехвата Windows, поэтому ловит случайную отправку рабочих токенов, паролей, номеров карт и резких сообщений на эмоциях еще до нажатия Enter. Ни один символ не покидает компьютер.</p>
-        <ul class="guard-points">
-          <li>
-            <strong>Секреты и API-ключи</strong>
-            <span>Блокирует отправку ключей sk-, ghp_, AIza, PIN-кодов и номеров карт до отправки в чат.</span>
-          </li>
-          <li>
-            <strong>Фильтр грубости RuGuard</strong>
-            <span>Отдельная INT8-модель за 0.08 мс придерживает резкое сообщение в рабочий чат.</span>
-          </li>
-          <li>
-            <strong>Автопауза в коде и паролях</strong>
-            <span>Автоматически отключается в терминалах, IDE и полях ввода паролей.</span>
-          </li>
-          <li>
-            <strong>Умная раскладка без боли</strong>
-            <span>Исправляет ghbdtn в привет, но не трогает git commit и английские команды (0 ложных на 250 тестах).</span>
-          </li>
-        </ul>
-      </div>
-    </div>
-  </section>
-
-  <section id="benchmarks" class="ledger-section reveal" aria-label="Проверенные результаты тестов">
-    <div class="wrap ledger-grid">
-      <div class="ledger-lead">
-        <h2>Проверено на отложенных текстах</h2>
-        <p>Все цифры воспроизводимы локально скриптами из репозитория на процессоре без видеокарты. Выберите режим, чтобы сравнить базовую сборку и отдельный пакет Pro.</p>
-        <div class="big-proof" id="big-proof">97.70%</div>
-        <p class="big-proof-label" id="big-proof-label">Точность с правым контекстом на 2 000 пар (97.99% precision, 0 вреда).</p>
-        <div class="mode-switch" role="group" aria-label="Выбор модели для сравнения">
-          <button type="button" class="mode-btn active" data-bench="pro" aria-pressed="true">Tolk Pro v5 Q6</button>
-          <button type="button" class="mode-btn" data-bench="std" aria-pressed="false">Standard (база)</button>
-        </div>
-      </div>
-
-      <div class="ledger-clusters">
-        <div class="cluster">
-          <h3>ОПЕЧАТКИ И КОНТЕКСТ</h3>
-          <div class="ledger-row">
-            <span class="ledger-name">3 000 опечаток (recall / precision)<span class="ledger-note">Перестановки, соседние клавиши, пропуски, лишние буквы, двойные</span></span>
-            <span class="ledger-val hi" id="m_3000">96.43% / 96.95%</span>
-          </div>
-          <div class="ledger-row">
-            <span class="ledger-name">1 600 длинных слов с 2 разнесенными ошибками<span class="ledger-note">Два пропуска, замена + пропуск, две замены, перестановка + замена</span></span>
-            <span class="ledger-val hi" id="m_double">88.56% / 93.04%</span>
-          </div>
-          <div class="ledger-row">
-            <span class="ledger-name">Сдвиг пробела и случайный разрыв слова<span class="ledger-note">знае тгде &rarr; знает где, дум аю &rarr; думаю (600 пар + 2 052 чистых)</span></span>
-            <span class="ledger-val" id="m_space">96.0% (0 / 2 052 FP)</span>
-          </div>
-          <div class="ledger-row">
-            <span class="ledger-name">Слитные слова без пробела (800 пар)<span class="ledger-note">каксделать &rarr; как сделать, этокрасиво &rarr; это красиво</span></span>
-            <span class="ledger-val" id="m_merged">95.88% / 97.46%</span>
-          </div>
-        </div>
-
-        <div class="cluster">
-          <h3>АВТОДОПОЛНЕНИЕ И СКОРОСТЬ НА CPU</h3>
-          <div class="ledger-row">
-            <span class="ledger-name">Фразы по Tab (100 реальных предложений)<span class="ledger-note">Экономия нажатий клавиш (KSR) и доля принятых подсказок</span></span>
-            <span class="ledger-val" id="m_tab">KSR 12.62% (57.7% accept)</span>
-          </div>
-          <div class="ledger-row">
-            <span class="ledger-name">Задержка подсказки на CPU (AVX2)<span class="ledger-note">Без GPU, без сервера и без Node.js</span></span>
-            <span class="ledger-val" id="m_lat">1.26 мс (p50) / 2.71 мс (p95)</span>
-          </div>
-          <div class="ledger-row">
-            <span class="ledger-name">Фразовая модель и словарь<span class="ledger-note">1.47 млн русских форм + 260 тыс. частот из 5 доменов</span></span>
-            <span class="ledger-val" id="m_size">17.7 МБ Q6-QAT (NRP3, −24%)</span>
-          </div>
-          <div class="ledger-row">
-            <span class="ledger-name">Покрытие окончаний и буквы «е/ё»<span class="ledger-note">Незнакомые токены на отложенном русском корпусе</span></span>
-            <span class="ledger-val" id="m_unk">0.000% &lt;UNK&gt; (24K BPE)</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section id="install" class="install-section reveal" aria-label="Проверка приватности и установка">
-    <div class="wrap install-grid">
-      <div>
-        <h2>Проверьте ноль байт в сеть за 30 секунд</h2>
-        <p>Любой перехватчик клавиатуры заслуживает недоверия. Заблокируйте Tolk.exe в Брандмауэре Windows следующей командой PowerShell: программа продолжит работать в полном объеме без единой ошибки.</p>
-        <div class="code-block">
-          <code id="fw-cmd">New-NetFirewallRule -DisplayName "Block Tolk" -Direction Outbound -Program "C:\Tolk\Tolk.exe" -Action Block</code>
-          <button type="button" class="copy-btn" data-copy="fw-cmd">Копировать</button>
-        </div>
-      </div>
-
-      <div>
-        <h2>Установка на Windows 10 и 11</h2>
-        <p>Запуск в один клик без прав администратора, Python и Node.js. Есть и портативный архив.</p>
-        <div class="install-tabs" role="tablist" aria-label="Способ установки">
-          <button type="button" class="itab active" role="tab" aria-selected="true" data-inst="exe">1-клик .exe</button>
-          <button type="button" class="itab" role="tab" aria-selected="false" data-inst="zip">Portable .zip</button>
-          <button type="button" class="itab" role="tab" aria-selected="false" data-inst="winget">WinGet</button>
-          <button type="button" class="itab" role="tab" aria-selected="false" data-inst="scoop">Scoop</button>
-        </div>
-        <div class="code-block">
-          <code id="inst-cmd">Скачайте и запустите Tolk-Setup-v1.1.0-x64.exe из последнего релиза GitHub</code>
-          <button type="button" class="copy-btn" data-copy="inst-cmd">Копировать</button>
-        </div>
-        <div class="install-actions">
-          <a class="btn-primary" href="https://github.com/Oxyg1/tolk/releases/latest" target="_blank" rel="noopener">Скачать Tolk для Windows</a>
-          <a class="text-link" href="./lab.html">Открыть рентген-лабораторию</a>
-          <a class="text-link" href="https://github.com/Oxyg1/tolk/blob/main/QUALITY.md" target="_blank" rel="noopener">Отчет QUALITY.md</a>
-        </div>
-      </div>
-    </div>
-  </section>
+<section class="wrap questions studio-faq" id="faq"><h2>Вопросы<span>.</span></h2><div><details><summary>Нужна специальная клавиатура?<span></span></summary><p>Подойдёт обычная клавиатура ноутбука или ПК. TOLK — программа для Windows x64, которая работает поверх привычных приложений.</p></details><details><summary>Куда попадает мой текст?<span></span></summary><p>Никуда. Демо загружает модели один раз и обрабатывает текст в памяти вкладки. Версия для Windows тоже выполняет все расчёты локально на вашем компьютере.</p></details><details><summary>Как попробовать без установки?<span></span></summary><p>Откройте <a href="lab.html">демо</a>, выберите готовый сценарий или напечатайте свою фразу с ошибкой и нажмите пробел.</p></details><details><summary>Какие языки поддерживаются?<span></span></summary><p>Русский и английский. TOLK исправляет опечатки, переключает раскладку без стирания и учитывает контекст фразы.</p></details><details><summary>Всегда ли TOLK исправляет ошибку?<span></span></summary><p>Если модель не уверена в замене, она сохраняет исходное слово. Любую замену можно отменить в одно нажатие.</p></details></div></section>
+<section id="install" class="install studio-install"><div class="wrap"><h2>Установить TOLK<span>.</span></h2><div class="actions"><a class="btn orange" target="_blank" rel="noopener noreferrer" href="https://github.com/Oxyg1/tolk/releases/download/v1.1.1/Tolk-Setup-v1.1.1-x64.exe"><svg class="ic win" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg>Скачать для Windows</a><a class="btn outline" target="_blank" rel="noopener noreferrer" href="https://github.com/Oxyg1/tolk/releases/download/v1.1.1/Tolk-Windows-x64-Portable.zip">Portable ZIP <svg class="ic ext" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a><a class="btn outline" target="_blank" rel="noopener noreferrer" href="https://github.com/Oxyg1/tolk/releases/download/v1.1.1/Tolk-Chrome-Extension.zip">Для Chrome <svg class="ic ext" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div></div></section>
 </main>
-
-<footer class="site-footer">
-  <div class="wrap footer-inner">
-    <span>Tolk. Локальная русско-английская нейро-клавиатура на Rust.</span>
-    <div class="footer-links">
-      <a href="https://github.com/Oxyg1/tolk" target="_blank" rel="noopener">Исходный код</a>
-      <a href="./lab.html">Лаборатория</a>
-      <a href="https://huggingface.co/spaces/makes-sense/keyboard" target="_blank" rel="noopener">Вдохновлено makes-sense/keyboard</a>
-    </div>
-  </div>
-</footer>
-
-<script type="module" src="./landing.js"></script>
-</body>
-</html>
+<footer class="wrap"><a class="wordmark" aria-label="TOLK, на главную" href="./">TOLK<i></i></a><span>Локальный ИИ для Windows</span><a href="advanced.html">Расширенная лаборатория <svg class="ic arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a><a target="_blank" rel="noopener noreferrer" href="https://github.com/Oxyg1/tolk">Oxyg1/tolk <svg class="ic ext" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a></footer>
+</body></html>

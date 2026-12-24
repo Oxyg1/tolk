@@ -18,10 +18,37 @@ Zero cloud APIs, zero telemetry, zero Node.js — 4 custom-trained INT8 neural n
 
 ---
 
-## See It in 12 Seconds
+## See It in Action
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-layout.gif" alt="EN to RU layout switch without Backspace" width="100%" /><br/>
+      <b>Layout Switch Without Backspace</b><br/>
+      <sub><code>Ghbdtn</code> → <code>Привет</code> on Space</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-typo.gif" alt="Neural typo repair in 0.84 ms on CPU" width="100%" /><br/>
+      <b>Neural Typo Repair (0.84 ms CPU)</b><br/>
+      <sub><code>Спсаибо</code> → <code>Спасибо</code> on the fly</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-context.gif" alt="Context-aware Russian morphology" width="100%" /><br/>
+      <b>Context-Aware Grammar</b><br/>
+      <sub><code>пять минту</code> → <code>минут</code> · <code>одну минту</code> → <code>минуту</code></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo-guard.gif" alt="Enter Guard blocking API key leaks" width="100%" /><br/>
+      <b>Enter Guard (Local DLP)</b><br/>
+      <sub>Holds API keys, passwords, and harsh tone before Enter</sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
-  <img src="docs/tolk-readme-demo.gif" alt="Tolk live typo fix, EN/RU layout switch, Tab phrase completion, and Enter Guard" width="90%" />
+  <img src="docs/assets/demo-tab.gif" alt="Tab phrase completion" width="72%" />
 </p>
 
 > **Try it in your browser right now (0 external requests, self-hosted fonts + Rust WASM):** [huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)
@@ -40,6 +67,10 @@ Zero cloud APIs, zero telemetry, zero Node.js — 4 custom-trained INT8 neural n
 ---
 
 ## Verify 0 Bytes Sent to Network in 30 Seconds
+
+<p align="center">
+  <img src="docs/assets/card-architecture.png" alt="Tolk 100% local architecture — 0 bytes sent to network" width="88%" />
+</p>
 
 Any keyboard tool deserves zero blind trust. Block `Tolk.exe` outbound in Windows Firewall with one PowerShell command:
 
