@@ -294,7 +294,7 @@ class NativeRussianEngine:
     @_serialized
     def _find_fix(self, word: str, prefix: str | None = None) -> dict | None:
         nlow = _norm(word)
-        if nlow in self._session_ignored:
+        if nlow in self._session_ignored or is_living_ru_word(nlow):
             return None
         if self.memory and self.memory.is_known_personal(nlow):
             return None

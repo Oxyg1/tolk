@@ -852,8 +852,11 @@ impl RuEngine {
             sw.push(chars[i + 1]); sw.push(chars[i]);
             for &c in &chars[i + 2..] { sw.push(c); }
             if self.is_valid(&sw) {
+                let rfr = self.raw_freq(&sw);
+                if n == 4 && rfr == 0 { continue; }
                 let fr = self.freq_of(&sw);
-                add(&mut cands, sw, (fr as f32) * 4.5, fr, 2.4);
+                let eb_sw = if rfr == 0 { 1.1 } else { 2.4 };
+                add(&mut cands, sw, (fr as f32) * 4.5, fr, eb_sw);
             }
         }
 
@@ -874,8 +877,8 @@ impl RuEngine {
             }
         }
 
-        // 4. Direct adjacent ЙЦУКЕН substitutions
-        if n >= 5 {
+        // 4. Direct adjacent ЙЦУКЕН substitutions (include high-freq 4-char words like тоде -> тоже)
+        if n >= 4 {
             for i in 0..n {
                 if let Some(adjs) = self.adj.get(&chars[i]) {
                     for &ach in adjs {
@@ -884,6 +887,7 @@ impl RuEngine {
                         sub.push(ach);
                         for &c in &chars[i + 1..] { sub.push(c); }
                         if self.is_valid(&sub) {
+                            if n == 4 && self.raw_freq(&sub) < 150 { continue; }
                             let fr = self.freq_of(&sub);
                             add(&mut cands, sub, (fr as f32) * 3.0, fr, 1.7);
                         }
@@ -922,7 +926,8 @@ impl RuEngine {
                     if !matches!(chars[n - 1], 'и'|'в'|'с'|'к'|'о'|'у'|'а'|'я') || i < 4 { continue; }
                     if !self.is_valid(&a) { continue; }
                     let fa = self.raw_freq(&a);
-                    if fa < 15 { continue; }
+                    let min_fa = if i == 4 { 40 } else { 20 };
+                    if fa < min_fa { continue; }
                     let eb_tr = if is_adj(chars[n - 1], chars[n - 2]) || chars[n - 1] == chars[n - 2] { 0.85f32 } else { 1.70f32 };
                     (fa, 50000u32, eb_tr)
                 } else {
@@ -941,11 +946,15 @@ impl RuEngine {
                     let fa = self.raw_freq(&a);
                     let fb = self.raw_freq(&b);
                     let ok_pair = if i == 2 {
-                        fa >= 250 && fb >= 10
+                        (fa >= 250 && fb >= 10) || (fa >= 15000 && n - i >= 5)
                     } else if n - i == 2 {
-                        fa >= 10 && fb >= 250
+                        (fa >= 10 && fb >= 250) || (fb >= 15000 && i >= 6)
+                    } else if i == 3 && n - i >= 7 {
+                        fa >= 15000 || (fa >= 3 && fb >= 3)
+                    } else if n - i == 3 && i >= 7 {
+                        fb >= 15000 || (fa >= 3 && fb >= 3)
                     } else if i >= 4 && (n - i) >= 4 {
-                        fa.max(fb) >= 10
+                        fa.max(fb) >= 10 || (i >= 5 && n - i >= 5 && fa.max(fb) >= 2)
                     } else {
                         fa >= 3 && fb >= 3
                     };
@@ -1002,11 +1011,11 @@ impl RuEngine {
             }
             let best_single_eb = cands.iter().filter(|(k, _)| !k.contains(' ')).map(|(_, v)| v.2).fold(-9.0f32, f32::max);
             let best_d1_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 1.2).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
-            let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && (best_d1_fr >= 1 || n >= 6);
+            let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && best_d1_fr >= 60;
             if n >= 6 && best_single_eb < 2.35 {
                 self.collect_omit2(&chars, &mut cands);
             }
-            if best_single_eb < 1.4 || (!exact_trans_ok && best_single_eb < 2.55 && best_d1_fr < 40) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
+            if best_single_eb < 1.4 || (!exact_trans_ok && best_single_eb < 2.55 && best_d1_fr < 120) || (best_single_eb >= 2.55 && best_d1_fr < 20) {
                 self.collect_d2(&chars, &dedup, &dedup_chars, &mut cands);
             }
         }
@@ -1454,6 +1463,14 @@ impl RuEngine {
             }
         }
         let mut chosen = crate::rank::choose(&ranked);
+        if let Some((ref w, conf)) = chosen {
+            let tail_1ch_split = w.rsplit_once(' ').is_some_and(|(_, b)| b.chars().count() == 1);
+            if (conf < 58 && clen <= 6 && !w.contains(' ') && self.raw_freq(w) < 20)
+                || (tail_1ch_split && conf < 60)
+            {
+                chosen = None;
+            }
+        }
         if chosen.is_none() && self.use_pro && self.phrase_pro.is_some()
             && !self.is_productive_diminutive(&low)
         {
@@ -1487,7 +1504,7 @@ impl RuEngine {
         let best_d1_real_fr = cands.iter().filter(|(k, v)| !k.contains(' ') && v.2 >= 0.90).map(|(k, _)| self.raw_freq(k)).max().unwrap_or(0);
         // Protect exact 1-edit transpositions (eb ~ 2.4) & strong 1-edit hits from 2-edit decoys,
         // while allowing ultra-high-freq 2-edit rescues (e.g. вообще 25K vs вобле 3) and never letting merged spaces block single words!
-        let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && (best_d1_real_fr >= 1 || clen >= 6);
+        let exact_trans_ok = best_single_eb >= 2.35 && best_single_eb < 2.55 && best_d1_real_fr >= 60;
         let drop_d2_hard = exact_trans_ok
             || (best_single_eb >= 1.4 && best_d1_real_fr >= 40)
             || (best_single_eb >= 0.90 && best_d1_real_fr >= 120)
@@ -1509,6 +1526,13 @@ impl RuEngine {
                         return rfk >= 200 || (best_d1_real_fr > 0 && rfk >= best_d1_real_fr * 4 && rfk >= 40);
                     }
                     return true;
+                }
+                if !k.contains(' ') && v.2 >= 0.45 && (best_single_eb < 2.35 || best_d1_real_fr < 60) {
+                    let rfk = self.raw_freq(k);
+                    let mult = if best_single_eb >= 2.35 { 40 } else { 25 };
+                    if rfk >= 1000 && rfk >= best_d1_real_fr.saturating_mul(mult) {
+                        return true;
+                    }
                 }
                 false
             })
