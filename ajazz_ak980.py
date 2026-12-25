@@ -207,7 +207,15 @@ class AjazzAK980Device:
         self._rx_ov = _OVERLAPPED()
         self._rx_pending = False
         self._wl_mode_entered = False
+        self._wl_last_buf: bytearray | None = None
+        self._wl_last_push = 0.0
         self._touched_hw = False
+
+    @staticmethod
+    def _micro_wait(sec: float) -> None:
+        end = time.perf_counter() + sec
+        while time.perf_counter() < end:
+            pass
 
     @property
     def connected(self) -> bool:
@@ -229,10 +237,10 @@ class AjazzAK980Device:
         buf[1:1 + min(64, len(payload64))] = payload64[:64]
         raw = bytes(buf)
         for attempt in range(2):
-            time.sleep(0.005)
+            self._micro_wait(0.004)
             if not _hid.HidD_SetFeature(ctypes.c_void_p(self._handle), raw, 65):
                 return False
-            time.sleep(0.005)
+            self._micro_wait(0.004)
             rbuf = ctypes.create_string_buffer(raw, 65)
             if not _hid.HidD_GetFeature(ctypes.c_void_p(self._handle), rbuf, 65):
                 return False
@@ -405,7 +413,7 @@ class AjazzAK980Device:
             chunk = b'\x00' + bytes(data[i * 64:(i + 1) * 64])
             if not _hid.HidD_SetFeature(ctypes.c_void_p(self._handle), chunk, 65):
                 return False
-            time.sleep(0.002)
+            self._micro_wait(0.0015)
         commit = bytearray(64)
         commit[0], commit[1] = 0x04, 0x02
         ok = self._usb_fast_cmd(bytes(commit))
@@ -446,7 +454,7 @@ class AjazzAK980Device:
         return None
 
     def _push_24g_userlight(self, idx_rgb: dict[int, tuple[int, int, int]]) -> bool:
-        """Per-key User Light over 2.4G dongle MI_03 (DeviceDriver 0x44be90), pipelined (~150ms)."""
+        """RAM-only diff User Light over 2.4G dongle MI_03 (~30-45ms, NO chunk-20 Flash commit)."""
         if not self._wl_mode_entered:
             mode_pkt = bytearray(19)
             mode_pkt[0], mode_pkt[1], mode_pkt[2], mode_pkt[3] = 0x05, 0x10, 0x00, 0x80
@@ -455,6 +463,7 @@ class AjazzAK980Device:
             if not self._wl_xfer(bytes(mode_pkt), match_len=3, timeout_ms=300):
                 return False
             self._wl_mode_entered = True
+            self._wl_last_buf = None
             self._touched_hw = True
         data = bytearray(576)
         for lidx, (r, g, b) in idx_rgb.items():
@@ -464,19 +473,28 @@ class AjazzAK980Device:
                 data[off + 1] = r
                 data[off + 2] = g
                 data[off + 3] = b
-        data[574], data[575] = 0xAA, 0x55
-        payloads = [
-            bytes([0x14, 28 if idx < 20 else 16, idx]) + bytes(data[idx * 28:idx * 28 + (28 if idx < 20 else 16)])
-            for idx in range(21)
-        ]
-        # Chunk 0 with full ACK wakes idle RF radio cleanly before pipelining 1..20
+        # All 97 physical keys have light_index <= 123 (chunks 0..17).
+        # Skipping chunk 20 (0xAA 0x55) updates ONLY keyboard RAM (no Flash write!).
+        now = time.monotonic()
+        if self._wl_last_buf is None or (now - self._wl_last_push) > 12.0:
+            chunks = list(range(18))
+        else:
+            chunks = [i for i in range(18) if data[i * 28:(i + 1) * 28] != self._wl_last_buf[i * 28:(i + 1) * 28]]
+            if not chunks:
+                return True
+            if chunks[0] != 0:
+                chunks.insert(0, 0)
+        payloads = {idx: bytes([0x14, 28, idx]) + bytes(data[idx * 28:idx * 28 + 28]) for idx in chunks}
+        # Chunk 0 opens RAM update and wakes idle RF radio cleanly
         if not self._wl_xfer(payloads[0], match_len=3, timeout_ms=220, retries=1):
+            self._wl_last_buf = None
             return False
-        in_flight: list[int] = []
+        rest = chunks[1:]
         acked: set[int] = {0}
+        in_flight: list[int] = []
         last_tx = time.perf_counter()
         pipe_ok = True
-        for idx in range(1, 21):
+        for idx in rest:
             target = last_tx + 0.006
             while time.perf_counter() < target:
                 if self._rx_pending and _k32.WaitForSingleObject(ctypes.c_void_p(self._rx_ev), 0) == 0:
@@ -519,13 +537,13 @@ class AjazzAK980Device:
             acked.add(a)
             if a in in_flight:
                 in_flight.remove(a)
-        if pipe_ok and len(acked) == 21:
-            self._touched_hw = True
-            return True
-        # Rare RF glitch fallback: reliable sequential send of all 21 chunks
-        for pl in payloads:
-            if not self._wl_xfer(pl, match_len=3, timeout_ms=260, retries=1):
-                return False
+        if not (pipe_ok and len(acked) == len(chunks)):
+            for idx in chunks:
+                if not self._wl_xfer(payloads[idx], match_len=3, timeout_ms=260, retries=1):
+                    self._wl_last_buf = None
+                    return False
+        self._wl_last_buf = data
+        self._wl_last_push = time.monotonic()
         self._touched_hw = True
         return True
 
@@ -560,6 +578,7 @@ class AjazzAK980Device:
             pass
         self._touched_hw = False
         self._wl_mode_entered = False
+        self._wl_last_buf = None
 
     def close(self, restore: bool = True) -> None:
         if restore:
@@ -585,6 +604,8 @@ class AjazzAK980Device:
             self._tx_ev = None
         self._rx_pending = False
         self._wl_mode_entered = False
+        self._wl_last_buf = None
+        self._wl_last_push = 0.0
         self._touched_hw = False
         self.mode = ''
 

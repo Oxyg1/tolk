@@ -684,7 +684,7 @@ class SettingsWindow:
         self.button(CX, 518, 168, 40, 'Проверить цвета', self._demo, 'primary')
         self.button(CX + 180, 518, 168, 40, 'Переподключить',
                     lambda: threading.Thread(target=self.app.rgb.connect_once, daemon=True).start())
-        self.text(CX, 578, 'По USB (0C45:8009): ~25–30 мс в реальном времени (RAM). По 2.4G (0C45:FEFE): ~165 мс. При выходе возвращается ваш режим.', 12.5, DIM, width=CW)
+        self.text(CX, 578, 'По USB (0C45:8009): ~15–20 мс (RAM). По 2.4G (0C45:FEFE): ~40–55 мс (RAM diff, без износа Flash). При выходе возвращается ваш режим.', 12.5, DIM, width=CW)
 
     # ---------- Действия и интерактивность ----------
     def _value(self, key: str) -> bool:
