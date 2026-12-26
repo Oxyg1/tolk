@@ -99,10 +99,20 @@ document.addEventListener('click',async e=>{
  if(name==='install'&&!confirm('Скачать обновление с GitHub и перезапустить Tolk?'))return;
  b.disabled=true;
  try{
-  await rpc('action',{name});
-  if(name==='context')notice('Контекст сброшен');
-  if(name==='memoryClear')notice('Личная память очищена');
-  if(name==='rgbDemo'&&!state.rgb)notice('Сначала включите подсветку');
+  if(name==='card'){
+   try{
+    const png=await renderPearlCard(live);
+    await rpc('saveCard',{png});
+   }catch{
+    await rpc('action',{name:'card'});
+   }
+   notice('Карточка PNG сохранена');
+  }else{
+   await rpc('action',{name});
+   if(name==='context')notice('Контекст сброшен');
+   if(name==='memoryClear')notice('Личная память очищена');
+   if(name==='rgbDemo'&&!state.rgb)notice('Сначала включите подсветку');
+  }
  }finally{b.disabled=false;updateLabels()}
 });
 async function sync(initial=false){
@@ -146,6 +156,7 @@ async function selfTest(){
   code++;switchTo('rgb');await wait(()=>document.querySelector('.prediction b')?.textContent==='Т');
   code++;switchTo('prefs');document.querySelector('.look[data-mode=dark]').click();await wait(()=>writes===0);
   if((await rpc('state')).cfg.theme!=='dark')throw Error();
+  code++;const png=await renderPearlCard(live);if(!png||!(await rpc('saveCard',{png})))throw Error();
   code=0
  }finally{window.ipc.postMessage(JSON.stringify({op:'tested',code}))}
 }

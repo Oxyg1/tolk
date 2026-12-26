@@ -107,8 +107,11 @@ fn panel(
   .with_navigation_handler(|s|local(&s))
   .with_new_window_req_handler(|_,_|NewWindowResponse::Deny)
   .with_ipc_handler(move|req|{
-    if req.body().len()>12288 || !local(&req.uri().to_string()){return}
-    if let Ok(v)=serde_json::from_str::<Value>(req.body()){
+    let body=req.body();
+    if body.len()>8*1024*1024 || !local(&req.uri().to_string()){return}
+    if body.len()>12288 && !body.contains("\"op\":\"saveCard\""){return}
+    if let Ok(v)=serde_json::from_str::<Value>(body){
+      if v["op"].as_str()!=Some("saveCard") && body.len()>12288 {return}
       let _=proxy.send_event(Msg::Ui(generation,v));
     }
   })
@@ -223,7 +226,7 @@ fn main() {
        a.window.set_theme(theme);
      }}
      "ready"=>{let a=active.as_mut().unwrap();a.ready=true;if !smoke{a.window.set_visible(true);a.window.set_focus();let _=a.view.focus();}}
-     "state"|"set"|"word"|"action"|"preview"|"suggest"|"guard"=>{
+     "state"|"set"|"word"|"action"|"saveCard"|"preview"|"suggest"|"guard"=>{
        if v["id"].as_u64().is_some(){v["generation"]=json!(gen);let _=tx.send(v);}
      }
      "tested" if smoke=>{

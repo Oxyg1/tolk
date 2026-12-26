@@ -2,6 +2,7 @@
 using portable x86-64-v3 (AVX2) Rust DLL, zero Node.js, zero third-party weights."""
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -90,7 +91,9 @@ def main() -> None:
     shutil.copytree(runtime,app_dir)
     shutil.copy2(project/'target'/'release'/'tolk-pearl.exe',app_dir/'Tolk.exe')
     shutil.copy2(project/'ui'/'tabler-LICENSE.txt',app_dir/'Tabler-LICENSE.txt')
-    for doc in ('README.md', 'LICENSE', 'QUALITY.md', 'RELEASE_NOTES_v1.3.0.md'):
+    ver_m = re.search(r"^APP_VERSION = '([^']+)'", (BASE / 'updater.py').read_text('utf-8'), re.M)
+    notes_name = f"RELEASE_NOTES_v{ver_m[1]}.md" if ver_m else 'RELEASE_NOTES_v1.3.1.md'
+    for doc in ('README.md', 'LICENSE', 'QUALITY.md', notes_name):
         p = BASE / doc
         if p.exists():
             shutil.copy2(p, app_dir / doc)

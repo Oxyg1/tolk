@@ -1,8 +1,10 @@
 """Local IPC for the Pearl window. No socket, browser server or second model."""
+import base64
 import ctypes
 import json
 import os
 import re
+import struct
 import sys
 import tempfile
 import threading
@@ -259,6 +261,25 @@ class PearlBridge:
             if (_norm(word) in self.words()[2])!=req['add']:
                 raise OSError()
             return self.words()[1]
+        if op=='saveCard':
+            png_b64 = req.get('png')
+            if not isinstance(png_b64,str) or len(png_b64)>8_000_000:
+                raise ValueError()
+            raw = base64.b64decode(png_b64,validate=True)
+            if len(raw)<32 or len(raw)>6_000_000 or raw[:8]!=b'\x89PNG\r\n\x1a\n':
+                raise ValueError()
+            if raw[12:16]!=b'IHDR' or struct.unpack('>II',raw[16:24])!=(2400,1260):
+                raise ValueError()
+            if SELF_TEST:
+                return True
+            cards = a.data_dir/'cards'
+            cards.mkdir(parents=True,exist_ok=True)
+            dest = cards/datetime.now().strftime('tolk-stats-%Y%m%d-%H%M%S.png')
+            tmp = dest.with_suffix('.tmp')
+            tmp.write_bytes(raw)
+            os.replace(tmp,dest)
+            os.startfile(str(dest))
+            return True
         if op!='action' or SELF_TEST:
             raise ValueError()
         name = req['name']

@@ -17,7 +17,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = '1.3.0'
+APP_VERSION = '1.3.1'
 GITHUB_REPO = 'Oxyg1/tolk'
 RELEASES_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 RELEASES_PAGE = f'https://github.com/{GITHUB_REPO}/releases/latest'

@@ -84,6 +84,20 @@ class PearlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.bridge.handle(dict(op='word',word='two words',add=True))
 
+    def test_save_card(self):
+        import base64, struct
+        hdr = b'\x89PNG\r\n\x1a\n' + struct.pack('>I4sII5B', 13, b'IHDR', 2400, 1260, 8, 6, 0, 0, 0) + b'\x00'*4
+        with patch('pearl_bridge.os.startfile') as opener:
+            self.assertTrue(self.bridge.handle(dict(op='saveCard', png=base64.b64encode(hdr).decode())))
+            opener.assert_called_once()
+            saved = Path(opener.call_args.args[0])
+            self.assertTrue(saved.is_file())
+            self.assertEqual(saved.read_bytes(), hdr)
+        for bad in ('not-base64!!!', base64.b64encode(b'not-a-png'*8).decode(),
+                    base64.b64encode(hdr.replace(struct.pack('>II', 2400, 1260), struct.pack('>II', 100, 100))).decode()):
+            with self.assertRaises(ValueError):
+                self.bridge.handle(dict(op='saveCard', png=bad))
+
 
 if __name__=='__main__':
     unittest.main()

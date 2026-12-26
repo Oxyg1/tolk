@@ -17,7 +17,7 @@ pic={p.stem:data(p) for p in sorted(src.glob('*.webp')) if not p.stem.startswith
 for n in ('sun','moon'):
     pic[n]=data(src/(n+'.jpg'),'image/jpeg')
 js='const icons='+read('icons.json')+',spots='+read('spots.json')+',photo='+json.dumps(pic)+';\n'
-js+='\n'.join(read(f+'.js') for f in ('desktop','screens','phrases','app'))
+js+='\n'.join(read(f+'.js') for f in ('desktop','card','screens','phrases','app'))
 html=read('app.html').replace('STYLE_BLOCK',css).replace('SCRIPT_BLOCK',js)
 html+='\n<!-- Tabler icons\n'+read('tabler-LICENSE.txt')+'\n-->'
 (src/'pearl.html').write_bytes(html.encode())
