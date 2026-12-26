@@ -590,7 +590,11 @@ class SettingsWindow:
         pro = getattr(self.app.ru, 'pro_available', False)
         pro_mb = getattr(self.app.ru, 'pro_size_mb', 0.0)
         sz = f'{pro_mb:.1f} МБ' if pro_mb else '17.7 МБ'
-        pro_desc = (f'BPE v5 Q6 · {sz} (активна)' if self._value('pro_model') else f'BPE v5 Q6 · {sz}') if pro else 'файл ru_phrase_pro.bin не найден'
+        pi = self.app.pro_installer.snapshot() if getattr(self.app, 'pro_installer', None) else {}
+        pro_desc = (
+            (f'BPE v5 Q6 · {sz} (активна)' if self._value('pro_model') else f'BPE v5 Q6 · {sz}')
+            if pro else (pi.get('message') or 'Нажмите, чтобы установить (16.4 МБ с GitHub)')
+        )
         tiles = [
             ('autocomplete', 'Автодополнение', 'Tab вставляет предложенное слово', OK),
             ('multi_word', 'Фразы на 2–3 слова', 'нейросеть предсказывает продолжение', SIG),
@@ -692,6 +696,9 @@ class SettingsWindow:
         if key == 'autostart':
             return self.app.is_autostart_enabled()
         if key == 'pro_model' and not getattr(self.app.ru, 'pro_available', False):
+            if hasattr(self.app, 'install_pro_model'):
+                self.app.install_pro_model()
+                self._draw()
             return False
         default = False if key in ('auto_check_updates', 'debug_log_to_disk') else True
         return bool(self.app.cfg.get(key, default))
@@ -702,6 +709,9 @@ class SettingsWindow:
 
     def _flip(self, key: str):
         if key == 'pro_model' and not getattr(self.app.ru, 'pro_available', False):
+            if hasattr(self.app, 'install_pro_model'):
+                self.app.install_pro_model()
+                self._draw()
             return
         if key == 'autostart':
             self.app.set_autostart(not self._value(key))

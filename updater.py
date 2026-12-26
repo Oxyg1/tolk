@@ -15,12 +15,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import zipfile
 from pathlib import Path
 
-APP_VERSION = '1.3.1'
+APP_VERSION = '1.3.2'
 GITHUB_REPO = 'Oxyg1/tolk'
 RELEASES_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 RELEASES_PAGE = f'https://github.com/{GITHUB_REPO}/releases/latest'
+PRO_MODEL_URL = f'https://github.com/{GITHUB_REPO}/releases/latest/download/Tolk-Pro-Model-v5.zip'
+PRO_MODEL_FALLBACK_URL = 'https://huggingface.co/Pulse114/tolk-weights/resolve/main/ru_phrase_pro.bin'
+PRO_MODEL_SHA256 = '2870286872f50d53a755b3f1fdadac71ece48f755b9b17d399f825fe38717dcc'
+PRO_MODEL_MAX_BYTES = 32 * 1024 * 1024
 AUTO_CHECK_INTERVAL_SEC = 86400  # 24h when user opts in
 
 _ALLOWED_HOSTS = (
@@ -28,6 +33,13 @@ _ALLOWED_HOSTS = (
     'github.com',
     'objects.githubusercontent.com',
     'release-assets.githubusercontent.com',
+)
+_PRO_ALLOWED_HOSTS = _ALLOWED_HOSTS + (
+    'huggingface.co',
+    'hf.co',
+    'cdn-lfs.huggingface.co',
+    'cdn-lfs-us-1.huggingface.co',
+    'xethub.hf.co',
 )
 _VER_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)')
 
@@ -43,13 +55,13 @@ def is_newer_version(remote_tag: str, local_version: str = APP_VERSION) -> bool:
     return parse_version(remote_tag) > parse_version(local_version)
 
 
-def _is_trusted_url(url: str) -> bool:
+def _is_trusted_url(url: str, allowed_hosts: tuple[str, ...] = _ALLOWED_HOSTS) -> bool:
     try:
         p = urllib.parse.urlparse(url)
         if p.scheme != 'https' or not p.hostname:
             return False
         host = p.hostname.lower()
-        return any(host == h or host.endswith('.' + h) for h in _ALLOWED_HOSTS)
+        return any(host == h or host.endswith('.' + h) for h in allowed_hosts)
     except Exception:
         return False
 
@@ -276,3 +288,170 @@ class ReleaseUpdater:
             with self._lock:
                 self._state = 'error'
                 self._message = 'Ошибка загрузки'
+
+
+class ProModelInstaller:
+    """Thread-safe 1-click downloader & SHA-256 verifier for Tolk Pro v5."""
+
+    def __init__(self, dest_dir: Path, current_version: str = APP_VERSION,
+                 url: str = PRO_MODEL_URL, fallback_url: str = PRO_MODEL_FALLBACK_URL,
+                 expected_sha256: str = PRO_MODEL_SHA256,
+                 on_installed=None, on_log=None):
+        self.dest_dir = Path(dest_dir)
+        self.current_version = current_version
+        self.urls = [u for u in (url, fallback_url) if u]
+        self.expected_sha256 = expected_sha256.lower()
+        self._on_installed = on_installed
+        self._on_log = on_log
+        self._lock = threading.Lock()
+        self._state = 'idle'  # idle | downloading | verifying | loading | installed | error
+        self._progress = 0
+        self._message = ''
+
+    def _log(self, msg: str) -> None:
+        if self._on_log:
+            try:
+                self._on_log(msg)
+            except Exception:
+                pass
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {
+                'state': self._state,
+                'progress': self._progress,
+                'message': self._message,
+            }
+
+    def install_async(self) -> bool:
+        with self._lock:
+            if self._state in ('downloading', 'verifying', 'loading'):
+                return False
+            self._state = 'downloading'
+            self._progress = 0
+            self._message = 'Загрузка Pro v5: 0%…'
+        threading.Thread(target=self._run, daemon=True, name='tolk-pro-dl').start()
+        return True
+
+    def _download_one(self, url: str, dl_tmp: Path) -> bool:
+        if not _is_trusted_url(url, _PRO_ALLOWED_HOSTS):
+            raise ValueError('Untrusted Pro model URL')
+        req = urllib.request.Request(url, headers={'User-Agent': f'Tolk/{self.current_version}'})
+        got = 0
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            if not _is_trusted_url(resp.geturl(), _PRO_ALLOWED_HOSTS):
+                raise ValueError('Untrusted redirect target')
+            clen = int(resp.headers.get('Content-Length') or 0)
+            if clen > PRO_MODEL_MAX_BYTES:
+                raise ValueError('Archive too large')
+            with dl_tmp.open('wb') as out:
+                while True:
+                    chunk = resp.read(131072)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    if got > PRO_MODEL_MAX_BYTES:
+                        raise ValueError('Download exceeded size limit')
+                    out.write(chunk)
+                    if clen > 0:
+                        pct = min(99, int(got * 100 // clen))
+                        mb = got / 1048576.0
+                        tot = clen / 1048576.0
+                        with self._lock:
+                            self._progress = pct
+                            self._message = f'Загрузка Pro v5: {pct}% ({mb:.1f} / {tot:.1f} МБ)…'
+        return url.lower().endswith('.zip')
+
+    def _run(self) -> None:
+        dl_tmp = None
+        bin_tmp = None
+        try:
+            self.dest_dir.mkdir(parents=True, exist_ok=True)
+            dl_tmp = self.dest_dir / 'Tolk-Pro-Model-v5.part'
+            bin_tmp = self.dest_dir / 'ru_phrase_pro.bin.tmp'
+            dest_bin = self.dest_dir / 'ru_phrase_pro.bin'
+
+            is_zip = False
+            last_err = None
+            for i, url in enumerate(self.urls):
+                try:
+                    if i > 0:
+                        with self._lock:
+                            self._progress = 0
+                            self._message = 'Переключение на зеркало…'
+                    is_zip = self._download_one(url, dl_tmp)
+                    last_err = None
+                    break
+                except Exception as e:
+                    last_err = e
+                    self._log(f'PRO_DL_TRY[{i}]: {e}')
+            if last_err is not None:
+                raise last_err
+
+            with self._lock:
+                self._state = 'verifying'
+                self._progress = 100
+                self._message = 'Проверка SHA-256 и распаковка…'
+
+            h = hashlib.sha256()
+            extracted = 0
+            if is_zip:
+                with zipfile.ZipFile(dl_tmp, 'r') as zf:
+                    member = next(
+                        (m for m in zf.infolist() if not m.is_dir() and m.filename.replace('\\', '/').endswith('ru_phrase_pro.bin')),
+                        None,
+                    )
+                    if member is None or member.file_size <= 0 or member.file_size > PRO_MODEL_MAX_BYTES:
+                        raise ValueError('ru_phrase_pro.bin missing or invalid in archive')
+                    with zf.open(member, 'r') as src, bin_tmp.open('wb') as dst:
+                        while True:
+                            buf = src.read(131072)
+                            if not buf:
+                                break
+                            extracted += len(buf)
+                            if extracted > PRO_MODEL_MAX_BYTES:
+                                raise ValueError('Extracted model exceeded size limit')
+                            dst.write(buf)
+                            h.update(buf)
+            else:
+                with dl_tmp.open('rb') as src, bin_tmp.open('wb') as dst:
+                    while True:
+                        buf = src.read(131072)
+                        if not buf:
+                            break
+                        dst.write(buf)
+                        h.update(buf)
+
+            actual = h.hexdigest().lower()
+            if actual != self.expected_sha256:
+                raise ValueError(f'SHA-256 mismatch: {actual[:12]} != {self.expected_sha256[:12]}')
+
+            os.replace(bin_tmp, dest_bin)
+            bin_tmp = None
+
+            with self._lock:
+                self._state = 'loading'
+                self._message = 'Подключение Pro v5…'
+
+            ok = bool(self._on_installed(dest_bin)) if self._on_installed else True
+            if not ok:
+                raise RuntimeError('Не удалось активировать Pro-модель')
+
+            self._log(f'PRO_INSTALL: verified SHA-256 and activated {dest_bin.name}')
+            with self._lock:
+                self._state = 'installed'
+                self._progress = 100
+                self._message = 'Модель Pro v5 подключена'
+        except Exception as e:
+            self._log(f'PRO_INSTALL_ERR: {e}')
+            msg = 'Ошибка проверки файла' if 'SHA-256' in str(e) else 'Нет связи с сервером загрузки'
+            with self._lock:
+                self._state = 'error'
+                self._message = msg
+        finally:
+            for tmp in (dl_tmp, bin_tmp):
+                if tmp and tmp.exists():
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except Exception:
+                        pass

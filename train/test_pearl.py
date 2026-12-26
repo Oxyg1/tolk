@@ -98,6 +98,55 @@ class PearlTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.bridge.handle(dict(op='saveCard', png=bad))
 
+    def test_pro_installer(self):
+        import hashlib, io, zipfile
+        from updater import ProModelInstaller
+        payload = b'TOLK_PRO_FAKE_WEIGHTS_1234567890'
+        sha = hashlib.sha256(payload).hexdigest()
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, 'w', zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr('engine/ru_phrase_pro.bin', payload)
+        zip_bytes = zbuf.getvalue()
+
+        class FakeResp(io.BytesIO):
+            headers = {'Content-Length': str(len(zip_bytes))}
+            def geturl(self): return 'https://github.com/Oxyg1/tolk/releases/latest/download/Tolk-Pro-Model-v5.zip'
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            got = []
+            inst = ProModelInstaller(dest, fallback_url='', expected_sha256=sha, on_installed=lambda p: (got.append(p), True)[1])
+            with patch('updater.urllib.request.urlopen', return_value=FakeResp(zip_bytes)):
+                inst._run()
+            self.assertEqual(inst.snapshot()['state'], 'installed')
+            self.assertEqual(got, [dest / 'ru_phrase_pro.bin'])
+            self.assertEqual((dest / 'ru_phrase_pro.bin').read_bytes(), payload)
+            self.assertFalse((dest / 'Tolk-Pro-Model-v5.part').exists())
+
+            # Fallback from failing GitHub mirror to raw Hugging Face .bin mirror
+            class RawResp(io.BytesIO):
+                headers = {'Content-Length': str(len(payload))}
+                def geturl(self): return 'https://huggingface.co/Pulse114/tolk-weights/resolve/main/ru_phrase_pro.bin'
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+            fb = ProModelInstaller(dest / 'fb', expected_sha256=sha, on_installed=lambda p: True)
+            with patch('updater.urllib.request.urlopen', side_effect=[TimeoutError('gh timeout'), RawResp(payload)]):
+                fb._run()
+            self.assertEqual(fb.snapshot()['state'], 'installed')
+            self.assertEqual((dest / 'fb' / 'ru_phrase_pro.bin').read_bytes(), payload)
+
+            bad = ProModelInstaller(dest / 'bad', fallback_url='', expected_sha256='0' * 64)
+            with patch('updater.urllib.request.urlopen', return_value=FakeResp(zip_bytes)):
+                bad._run()
+            self.assertEqual(bad.snapshot()['state'], 'error')
+            self.assertFalse((dest / 'bad' / 'ru_phrase_pro.bin').exists())
+
+            untrusted = ProModelInstaller(dest / 'evil', url='http://evil.example/pro.zip', fallback_url='', expected_sha256=sha)
+            untrusted._run()
+            self.assertEqual(untrusted.snapshot()['state'], 'error')
+
 
 if __name__=='__main__':
     unittest.main()

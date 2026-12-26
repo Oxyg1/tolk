@@ -126,9 +126,11 @@ class PearlBridge:
         sec, keys = estimate_saved(stats)
         rgb = a.rgb.snapshot()
         upd = a.updater.snapshot()
+        pi = a.pro_installer.snapshot() if getattr(a, 'pro_installer', None) else {'state':'idle','progress':0,'message':''}
         return dict(cfg=cfg,stats=stats,saved=format_saved_time(sec),keys=keys,
                     device=rgb.get('device') or rgb.get('status') or 'Нет подключения',
                     connected=bool(rgb.get('connected')),available=a.ru.pro_available,
+                    proInstall=pi,
                     update={k:upd.get(k,'') for k in ('version','state','message','latest_tag')})
 
     def suggest(self, text, lang):
@@ -299,7 +301,7 @@ class PearlBridge:
             self._last.clear()
         else:
             {'hud':a.preview_hud,'context':a.reset_context_manual,'updates':a.check_updates_manual,
-             'install':a.install_update,'quit':a.shutdown}[name]()
+             'install':a.install_update,'installPro':a.install_pro_model,'quit':a.shutdown}[name]()
         return True
 
 

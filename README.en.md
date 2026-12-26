@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/Oxyg1/tolk/releases/latest">
-    <img src="https://img.shields.io/badge/Download_Windows-v1.3.1-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" />
+    <img src="https://img.shields.io/badge/Download_Windows-v1.3.2-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" />
   </a>
   <a href="https://huggingface.co/spaces/Pulse114/tolk">
     <img src="https://img.shields.io/badge/Live_Demo-Browser_WASM-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Live Browser Demo" />
@@ -148,10 +148,10 @@ Inference stays on the device. Checking for updates contacts GitHub. Automatic c
 
 | Option | Download | Best For |
 |---|---|---|
-| **1-Click Installer** *(Recommended)* | [**`Tolk-Setup-v1.3.1-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Installs to `%LOCALAPPDATA%\Tolk`, no admin needed |
+| **1-Click Installer** *(Recommended)* | [**`Tolk-Setup-v1.3.2-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Installs to `%LOCALAPPDATA%\Tolk`, no admin needed |
 | **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Unzip and run `Tolk.exe` without installing |
 | **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Offline MV3 extension (`5.05 MB`, see [`browser-extension/README.md`](browser-extension/README.md)) |
-| **Tolk Pro v5 Pack** *(Optional)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE model (`16.4 MB`, `0% <UNK>`) — drop `ru_phrase_pro.bin` into Settings folder |
+| **Tolk Pro v5 Pack** *(Optional)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE model (`16.4 MB`, `0% <UNK>`) — 1-click install right inside the app (`Install Pro`) |
 
 <details>
   <summary><b>WinGet / Scoop &amp; Build from Source (Rust + Python)</b></summary>

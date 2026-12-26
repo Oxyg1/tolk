@@ -6,7 +6,7 @@ Tolk uses a Windows low-level keyboard hook (`WH_KEYBOARD_LL`) solely to deliver
 
 Tolk.exe hosts the Pearl UI in a local WebView2 window. TolkRuntime.exe runs the existing keyboard, tray and device integration with the local Rust model. They communicate using inherited process pipes. Pearl has no listening web server. The UI bundles fonts and images and disables network connections in its page policy.
 
-Text inference runs offline. Optional release checks and downloads contact GitHub from the runtime. Automatic checks are off by default. OpenRGB can connect to its local SDK endpoint. WebView2 is a Microsoft system component with its own servicing behavior. A firewall rule for Tolk.exe alone does not cover the background process or WebView2.
+Text inference runs offline. Optional release checks and downloads contact GitHub (and Hugging Face mirror for the optional Pro v5 model download, verified against a pinned SHA-256) from the runtime. Automatic checks are off by default. OpenRGB can connect to its local SDK endpoint. WebView2 is a Microsoft system component with its own servicing behavior. A firewall rule for Tolk.exe alone does not cover the background process or WebView2.
 
 ## Local Data Perimeter
 

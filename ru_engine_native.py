@@ -207,6 +207,7 @@ class NativeRussianEngine:
         if pro_path is not None:
             self.pro_path = Path(pro_path)
             self.pro_available = self.pro_path.exists()
+            self.pro_size_mb = (self.pro_path.stat().st_size / 1048576.0) if self.pro_available else 0.0
         if enabled:
             if not self.pro_loaded and self.pro_path.exists() and hasattr(self._dll, 'ms_load_pro'):
                 self.pro_loaded = bool(self._dll.ms_load_pro(self._ptr, str(self.pro_path).encode('utf-8')))

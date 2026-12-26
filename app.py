@@ -19,7 +19,7 @@ from rgb_engine import OpenRGBController
 from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, is_ru_char
 from settings_ui import SettingsWindow
 from pearl_bridge import PearlBridge, CHILD, SELF_TEST, smoke_test
-from updater import APP_VERSION, AUTO_CHECK_INTERVAL_SEC, ReleaseUpdater
+from updater import APP_VERSION, AUTO_CHECK_INTERVAL_SEC, ProModelInstaller, ReleaseUpdater
 from win_input import (
     EDIT_NAV_VKS,
     KeyboardHook,
@@ -230,6 +230,12 @@ class MakesSenseApp:
             on_shutdown=self.shutdown,
             on_log=self._record,
         )
+        self.pro_installer = ProModelInstaller(
+            DATA_DIR,
+            current_version=APP_VERSION,
+            on_installed=self._on_pro_installed,
+            on_log=self._record,
+        )
         self.settings_ui = SettingsWindow(self)
         self.pearl = PearlBridge(self) if CHILD else None
         self.rgb.prediction_count = self.cfg.get('rgb_count', 3)
@@ -359,6 +365,23 @@ class MakesSenseApp:
 
     def install_update(self) -> None:
         self.updater.install_async()
+
+    def _on_pro_installed(self, pro_path: Path) -> bool:
+        active = self.ru.set_pro_mode(True, pro_path=pro_path)
+        if active:
+            self.cfg['pro_model'] = True
+            save_config(self.cfg)
+            if self.pearl:
+                self.pearl._last.clear()
+            self._record('MODEL: Tolk Pro v5 installed and activated')
+            self.hud.show_event('status', 'Модель Pro v5 подключена', '24K-BPE активна · перезапуск не нужен', ttl_ms=4200)
+        return active
+
+    def install_pro_model(self) -> bool:
+        if self.ru.pro_available:
+            self.update_setting('pro_model', True)
+            return True
+        return self.pro_installer.install_async()
 
     def _maybe_auto_check_updates(self) -> None:
         if not self._running or not self.cfg.get('auto_check_updates', False):

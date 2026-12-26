@@ -10,7 +10,7 @@ const desktopOpts={
  updates:['Проверять обновления','Периодически обращаться к GitHub','refresh'],
  log:['Отладочный журнал','Сохранять события на диске. Они могут содержать введённый текст.','file-text']
 };
-let seq=0,live,baseline={},writes=0,revision=0,toastTimer,reading=false;
+let seq=0,live,baseline={},writes=0,revision=0,toastTimer,reading=false,pollTimer=0;
 const pending=new Map();
 function rpc(op,payload={}){
  const id=++seq;
@@ -58,6 +58,44 @@ function systemSection(){
  cmdRow('Tolk '+live.update.version,'Проверка по запросу через GitHub','updates','Проверить','updateInfo')+
  cmdRow('Выйти из Tolk','Остановить исправления и закрыть приложение','quit','Выйти')
 }
+function syncProUI(){
+ const pi=live?.proInstall||{state:'idle',progress:0,message:''};
+ const busy=['downloading','verifying','loading'].includes(pi.state);
+ const btnTxt=busy?(pi.state==='downloading'?(pi.progress?pi.progress+'%':'Загрузка…'):pi.state==='verifying'?'Проверка…':'Подключение…'):pi.state==='error'?'Повторить':'Установить Pro';
+ const subTxt=busy?(pi.message||'Загрузка Pro v5…'):pi.state==='error'?(pi.message?pi.message+'. Попробуйте ещё раз.':'Не удалось скачать. Попробуйте ещё раз.'):'Точнее контекст и 0% неизвестных слов · 16,4 МБ с GitHub';
+ const homeWrap=$('quick');
+ if(page==='home'&&homeWrap){
+  let hRow=homeWrap.querySelector('[data-pro-home]');
+  if(live.available){if(hRow)hRow.remove()}
+  else{
+   if(!hRow){
+    homeWrap.insertAdjacentHTML('beforeend',`<div class="option" data-pro-home="1">${ico('sparkles')}<div class="descr"><h3>Модель Pro v5</h3><p></p></div><button class="key hot" data-cmd="installPro"></button></div>`);
+    hRow=homeWrap.querySelector('[data-pro-home]');
+   }
+   hRow.querySelector('p').textContent=subTxt;
+   const hb=hRow.querySelector('button');hb.textContent=btnTxt;hb.disabled=busy;
+  }
+ }
+ let slot=document.querySelector('[data-pro-slot]')||document.querySelector('[data-opt="pro"]')?.closest('.option');
+ if(slot){
+  slot.dataset.proSlot='1';
+  const desc=slot.querySelector('.descr p');
+  const sw=slot.querySelector('[data-opt="pro"]');
+  const btn=slot.querySelector('[data-cmd="installPro"]');
+  if(live.available){
+   if(btn)btn.remove();
+   if(!sw)slot.insertAdjacentHTML('beforeend',`<button role="switch" class="switch" data-opt="pro" aria-label="Модель Pro" aria-checked="${String(!!state.pro)}"></button>`);
+   else{sw.disabled=false;sw.setAttribute('aria-checked',String(!!state.pro))}
+   if(desc)desc.textContent='Расширенная 24K-BPE модель для русского языка';
+  }else{
+   if(sw)sw.remove();
+   if(!btn)slot.insertAdjacentHTML('beforeend','<button class="key hot" data-cmd="installPro"></button>');
+   const b=slot.querySelector('[data-cmd="installPro"]');
+   b.textContent=btnTxt;b.disabled=busy;
+   if(desc)desc.textContent=subTxt;
+  }
+ }
+}
 function updateLabels(){
  if($('device'))$('device').textContent=live.device;
  if($('updateInfo')){
@@ -72,6 +110,7 @@ function updateLabels(){
    const node=$('stat-'+name);if(node)node.textContent=String(live.stats[name]??live[name]??0)
   }
  }
+ syncProUI()
 }
 function decorate(){
  if(page==='home'){
@@ -80,8 +119,6 @@ function decorate(){
    '<div class="figures">'+Object.entries(stats).map(([k,v])=>`<div><b id="stat-${k}"></b>${v}</div>`).join('')+'</div>'+
    cmdRow('Контекст набора','Время и нажатия указаны приблизительно. Сброс контекста сохранит статистику.','context','Сбросить контекст')
  }
- const pro=document.querySelector('[data-opt="pro"]');
- if(pro&&!live.available){pro.disabled=true;pro.previousElementSibling.querySelector('p').textContent='Поместите ru_phrase_pro.bin в папку Tolk и перезапустите приложение.'}
  if($('position'))$('position').value=state.position;
  updateLabels()
 }
@@ -112,13 +149,21 @@ document.addEventListener('click',async e=>{
    if(name==='context')notice('Контекст сброшен');
    if(name==='memoryClear')notice('Личная память очищена');
    if(name==='rgbDemo'&&!state.rgb)notice('Сначала включите подсветку');
+   if(name==='installPro'){notice('Загрузка модели Pro v5…');await sync()}
   }
  }finally{b.disabled=false;updateLabels()}
 });
+function schedulePoll(){
+ clearTimeout(pollTimer);
+ if(window.pearlTest)return;
+ const busy=['downloading','verifying','loading'].includes(live?.proInstall?.state)||['checking','downloading','verifying','launching'].includes(live?.update?.state);
+ pollTimer=setTimeout(()=>{if(!document.hidden)sync();else schedulePoll()},busy?450:2200);
+}
 async function sync(initial=false){
  if(writes||reading)return;
  const v=revision;reading=true;
  try{
+  const wasAvail=live?.available;
   const fresh=await rpc('state');
   if(v!==revision)return;
   live=fresh;
@@ -126,19 +171,21 @@ async function sync(initial=false){
   const changed=Object.keys(fresh.cfg).some(k=>k!=='words'&&state[k]!==fresh.cfg[k]);
   Object.assign(state,fresh.cfg);baseline={...state};active=state.enabled;
   if(initial){mode();switchTo(requestedPage())}
-  else if(changed||wordsChanged){
+  else if(changed||wordsChanged||wasAvail!==fresh.available){
    if(changed)mode();status();optionsSync();pauseState();
    if(page==='dict'&&wordsChanged)wordlist();
-   if(page==='home')preview();else refreshDetail()
+   if(page==='home')preview();else refreshDetail();
+   if(wasAvail===false&&fresh.available)notice('Модель Pro v5 установлена и подключена');
   }
   updateLabels()
- }finally{reading=false}
+ }finally{reading=false;schedulePoll()}
 }
 async function startDesktop(){
  await sync(true);
  window.ipc.postMessage(JSON.stringify({op:'ready'}));
  if(window.pearlTest){selfTest();return}
- setInterval(()=>{if(!document.hidden)sync()},2200)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+ schedulePoll()
 }
 async function selfTest(){
  let code=31;
