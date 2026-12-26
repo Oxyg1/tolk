@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://huggingface.co/spaces/Pulse114/tolk">
-    <img src="marketing/social-preview-1280x640.png" alt="TOLK — Локальная русско-английская нейроклавиатура на Rust AVX2 и WebAssembly" width="100%" />
+    <img src="docs/marketing/social-preview-1280x640.png" alt="TOLK — Локальная русско-английская нейроклавиатура на Rust AVX2 и WebAssembly" width="100%" />
   </a>
 </p>
 
@@ -18,7 +18,7 @@
   <a href="https://huggingface.co/spaces/Pulse114/tolk">
     <img src="https://img.shields.io/badge/Живое_демо-в_браузере-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Живое демо в браузере" />
   </a>
-  <a href="SECURITY.md">
+  <a href=".github/SECURITY.md">
     <img src="https://img.shields.io/badge/Приватность-0_Б_в_сеть-171816?style=for-the-badge" alt="0 байт в сеть" />
   </a>
   <a href="LICENSE">
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>🇷🇺 Русский</b> &nbsp;·&nbsp; <a href="README.en.md">English</a>
+  <b>🇷🇺 Русский</b> &nbsp;·&nbsp; <a href="docs/README.en.md">English</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="#как-это-работает">Как работает</a> ·
   <a href="#возможности">Возможности</a> ·
@@ -139,7 +139,7 @@
 
 Запустите `Tolk.exe`. Окно Pearl использует Rust и WebView2. Если WebView2 недоступен, Tolk откроет классическое окно. Оставьте `TolkRuntime.exe` и папку `_internal` рядом с программой. После закрытия окна клавиатура продолжит работу в трее.
 
-Обработка текста происходит на устройстве. Проверка обновлений обращается к GitHub. Автоматическая проверка выключена по умолчанию. Подробности в [SECURITY.md](SECURITY.md).
+Обработка текста происходит на устройстве. Проверка обновлений обращается к GitHub. Автоматическая проверка выключена по умолчанию. Подробности в [SECURITY.md](.github/SECURITY.md).
 
 ---
 
@@ -165,7 +165,7 @@
   $env:RUSTFLAGS = "-C target-cpu=x86-64-v3"
   cargo build --release --lib
   cd ../..
-  python build_release.py
+  python packaging/build_release.py
   ```
 </details>
 
@@ -174,7 +174,7 @@
 <a id="бенчмарки"></a>
 ## Воспроизводимые бенчмарки
 
-Методика, контрольные выборки и честный разбор слабых мест опубликованы в [`QUALITY.md`](QUALITY.md).
+Методика, контрольные выборки и честный разбор слабых мест опубликованы в [`docs/QUALITY.md`](docs/QUALITY.md).
 
 | Возможность | **TOLK (Rust AVX2)** | Punto Switcher | Автозамена Windows 11 |
 |---|:---:|:---:|:---:|
@@ -209,9 +209,9 @@
 <p align="center">
   <a href="https://huggingface.co/spaces/Pulse114/tolk">Живое демо</a> ·
   <a href="https://github.com/Oxyg1/tolk/releases/latest">Релизы Windows</a> ·
-  <a href="QUALITY.md">Бенчмарки</a> ·
-  <a href="SECURITY.md">Безопасность</a> ·
-  <a href="CONTRIBUTING.md">Участие</a> ·
+  <a href="docs/QUALITY.md">Бенчмарки</a> ·
+  <a href=".github/SECURITY.md">Безопасность</a> ·
+  <a href=".github/CONTRIBUTING.md">Участие</a> ·
   <a href="LICENSE">AGPL-3.0</a> ·
-  <a href="COMMERCIAL_LICENSE.md">Коммерческая лицензия</a>
+  <a href="docs/COMMERCIAL_LICENSE.md">Коммерческая лицензия</a>
 </p>

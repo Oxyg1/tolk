@@ -9,7 +9,8 @@ import sys
 import zipfile
 from pathlib import Path
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parent.parent
+SRC = BASE / 'src'
 ENG = BASE / 'engine'
 REL = BASE / 'release'
 
@@ -54,11 +55,12 @@ def main() -> None:
         sys.executable, '-m', 'PyInstaller',
         '--noconfirm', '--clean', '--console', '--onedir',
         '--name', 'TolkRuntime',
-        '--icon', str(BASE / 'tolk.ico'),
+        '--paths', str(SRC),
+        '--icon', str(SRC / 'tolk.ico'),
         '--distpath', str(BASE / 'build_pearl'),
         '--workpath', str(BASE / 'build_pyi'),
         '--specpath', str(BASE / 'build_pyi'),
-        '--add-data', f'{BASE / "tolk.ico"};.',
+        '--add-data', f'{SRC / "tolk.ico"};.',
         '--exclude-module', 'numpy',
         '--exclude-module', 'torch',
         '--exclude-module', 'scipy',
@@ -76,7 +78,7 @@ def main() -> None:
         src = ENG / fname
         assert src.exists(), f'Missing asset: {src}'
         cmd += ['--add-data', f'{src};engine']
-    cmd.append(str(BASE / 'app.py'))
+    cmd.append(str(SRC / 'app.py'))
 
     print('Building standalone Tolk.exe (portable AVX2, 100% original RU+EN weights)...', flush=True)
     subprocess.run(cmd, check=True)
@@ -91,12 +93,11 @@ def main() -> None:
     shutil.copytree(runtime,app_dir)
     shutil.copy2(project/'target'/'release'/'tolk-pearl.exe',app_dir/'Tolk.exe')
     shutil.copy2(project/'ui'/'tabler-LICENSE.txt',app_dir/'Tabler-LICENSE.txt')
-    ver_m = re.search(r"^APP_VERSION = '([^']+)'", (BASE / 'updater.py').read_text('utf-8'), re.M)
-    notes_name = f"RELEASE_NOTES_v{ver_m[1]}.md" if ver_m else 'RELEASE_NOTES_v1.3.1.md'
-    for doc in ('README.md', 'LICENSE', 'QUALITY.md', notes_name):
-        p = BASE / doc
-        if p.exists():
-            shutil.copy2(p, app_dir / doc)
+    ver_m = re.search(r"^APP_VERSION = '([^']+)'", (SRC / 'updater.py').read_text('utf-8'), re.M)
+    notes_name = f"RELEASE_NOTES_v{ver_m[1]}.md" if ver_m else 'RELEASE_NOTES_v1.3.2.md'
+    for src_doc in (BASE / 'README.md', BASE / 'LICENSE', BASE / 'docs' / 'QUALITY.md', BASE / 'docs' / 'releases' / notes_name):
+        if src_doc.exists():
+            shutil.copy2(src_doc, app_dir / src_doc.name)
 
     subprocess.run([str(app_dir/'Tolk.exe'),'--self-test'],check=True,timeout=60)
     zip_path = REL / 'Tolk-Windows-x64.zip'

@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         env:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-        run: python package_windows.py "$env:RELEASE_TAG"
+        run: python packaging/package_windows.py "$env:RELEASE_TAG"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -109,7 +109,7 @@ jobs:
           name: "Tolk ${{ steps.meta.outputs.tag }} · Pearl"
           draft: false
           make_latest: true
-          body_path: RELEASE_NOTES_${{ steps.meta.outputs.tag }}.md
+          body_path: docs/releases/RELEASE_NOTES_${{ steps.meta.outputs.tag }}.md
           files: |
             dist/Tolk-Setup-${{ steps.meta.outputs.tag }}-x64.exe
             dist/Tolk-Setup-x64.exe

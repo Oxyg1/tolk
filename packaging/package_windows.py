@@ -9,7 +9,7 @@ import sys
 import tempfile
 import zipfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT/'release'
 DIST = ROOT/'dist'
 
@@ -55,7 +55,7 @@ def validate(portable, installer):
 
 def main():
     os.chdir(ROOT)
-    version=re.search(r"^APP_VERSION = '([^']+)'",(ROOT/'updater.py').read_text('utf8'),re.M)[1]
+    version=re.search(r"^APP_VERSION = '([^']+)'",(ROOT/'src'/'updater.py').read_text('utf8'),re.M)[1]
     tag='v'+version
     if len(sys.argv)>1 and sys.argv[1]!=tag:
         raise SystemExit('Requested tag differs from APP_VERSION')
@@ -64,7 +64,7 @@ def main():
         assert f'version = "{version}"' in (folder/'Cargo.toml').read_text('utf8')
     run(sys.executable,'train/test_native_quality.py')
     run(sys.executable,'train/test_pearl.py')
-    run(sys.executable,'build_release.py')
+    run(sys.executable,'packaging/build_release.py')
     run(sys.executable,'browser-extension/build_extension.py')
     env=dict(os.environ)
     env.pop('RUSTFLAGS',None)

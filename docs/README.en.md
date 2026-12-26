@@ -18,16 +18,16 @@
   <a href="https://huggingface.co/spaces/Pulse114/tolk">
     <img src="https://img.shields.io/badge/Live_Demo-Browser_WASM-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Live Browser Demo" />
   </a>
-  <a href="SECURITY.md">
+  <a href="../.github/SECURITY.md">
     <img src="https://img.shields.io/badge/Privacy-0_Bytes_Sent-171816?style=for-the-badge" alt="0 Bytes Sent" />
   </a>
-  <a href="LICENSE">
+  <a href="../LICENSE">
     <img src="https://img.shields.io/badge/License-AGPLv3-2D312F?style=for-the-badge" alt="GNU AGPLv3 License" />
   </a>
 </p>
 
 <p align="center">
-  <a href="README.md">🇷🇺 Русский</a> &nbsp;·&nbsp; <b>English</b>
+  <a href="../README.md">🇷🇺 Русский</a> &nbsp;·&nbsp; <b>English</b>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="#see-it-in-action">Demo</a> ·
   <a href="#features">Features</a> ·
@@ -53,24 +53,24 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-layout.gif" alt="Layout switch without Backspace" width="100%" /><br/>
+      <img src="assets/demo-layout.gif" alt="Layout switch without Backspace" width="100%" /><br/>
       <strong>Layout Switch Without Backspace</strong><br/>
       <sub><code>Ghbdtn</code> → <code>Привет</code> on Space. Zero false switches on <code>git push</code>, URLs, or code.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-typo.gif" alt="Neural typo repair in 0.84 ms on CPU" width="100%" /><br/>
+      <img src="assets/demo-typo.gif" alt="Neural typo repair in 0.84 ms on CPU" width="100%" /><br/>
       <strong>Neural Typo Repair (0.84 ms CPU)</strong><br/>
       <sub><code>Спсаибо</code> → <code>Спасибо</code>, merged words, and shifted spaces with physical key geometry.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-context.gif" alt="Context-aware Russian morphology" width="100%" /><br/>
+      <img src="assets/demo-context.gif" alt="Context-aware Russian morphology" width="100%" /><br/>
       <strong>Understands Context, Not Just a Dictionary</strong><br/>
       <sub><code>пять минту</code> → <code>минут</code>, <code>одну минту</code> → <code>минуту</code>. Handles <code>-тся/-ться</code> and <code>всё/все</code>.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-guard.gif" alt="Enter Guard blocking API keys" width="100%" /><br/>
+      <img src="assets/demo-guard.gif" alt="Enter Guard blocking API keys" width="100%" /><br/>
       <strong>Enter Guard (Local DLP)</strong><br/>
       <sub>Holds <code>Enter</code> when a line contains API keys, passwords, cards, or harsh tone.</sub>
     </td>
@@ -78,7 +78,7 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
 </table>
 
 <p align="center">
-  <img src="docs/assets/demo-tab.gif" alt="Tab phrase completion" width="70%" /><br/>
+  <img src="assets/demo-tab.gif" alt="Tab phrase completion" width="70%" /><br/>
   <strong>Tab Phrase Completion</strong><br/>
   <sub>Completes word endings and 2–3 words ahead in Russian and English (<code>доброе → утро</code>, <code>see you tomor → row</code>).</sub>
 </p>
@@ -87,7 +87,7 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
   <summary><b>How the neural network chooses between «минут» and «минуту»</b></summary>
   <br/>
   <p align="center">
-    <img src="docs/assets/card-mintu.png" alt="Candidate scoring for МИНТУ: минут vs минуту" width="84%" />
+    <img src="assets/card-mintu.png" alt="Candidate scoring for МИНТУ: минут vs минуту" width="84%" />
   </p>
   <p align="center">
     <sub>Character-level <b>RuCore v3</b> scores each letter while 6-layer contextual <b>RuPhrase v3</b> weighs attention across the phrase. Inspect all 6 layers and 4 attention heads interactively in the <a href="https://huggingface.co/spaces/Pulse114/tolk#inside">browser lab</a>.</sub>
@@ -139,7 +139,7 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
 
 Launch `Tolk.exe`. The Pearl shell uses Rust and WebView2. Without WebView2 the classic settings window remains available. Keep `TolkRuntime.exe` and `_internal` alongside the launcher. Closing the window keeps the keyboard running in the system tray.
 
-Inference stays on the device. Checking for updates contacts GitHub. Automatic checks are disabled by default. See [SECURITY.md](SECURITY.md).
+Inference stays on the device. Checking for updates contacts GitHub. Automatic checks are disabled by default. See [SECURITY.md](../.github/SECURITY.md).
 
 ---
 
@@ -150,14 +150,14 @@ Inference stays on the device. Checking for updates contacts GitHub. Automatic c
 |---|---|---|
 | **1-Click Installer** *(Recommended)* | [**`Tolk-Setup-v1.3.2-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Installs to `%LOCALAPPDATA%\Tolk`, no admin needed |
 | **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Unzip and run `Tolk.exe` without installing |
-| **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Offline MV3 extension (`5.05 MB`, see [`browser-extension/README.md`](browser-extension/README.md)) |
+| **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Offline MV3 extension (`5.05 MB`, see [`browser-extension/README.md`](../browser-extension/README.md)) |
 | **Tolk Pro v5 Pack** *(Optional)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE model (`16.4 MB`, `0% <UNK>`) — 1-click install right inside the app (`Install Pro`) |
 
 <details>
   <summary><b>WinGet / Scoop &amp; Build from Source (Rust + Python)</b></summary>
   <br/>
 
-  - Manifests: [`packaging/winget/Oxyg1.Tolk.yaml`](packaging/winget/Oxyg1.Tolk.yaml) and [`packaging/scoop/tolk.json`](packaging/scoop/tolk.json).
+  - Manifests: [`packaging/winget/Oxyg1.Tolk.yaml`](../packaging/winget/Oxyg1.Tolk.yaml) and [`packaging/scoop/tolk.json`](../packaging/scoop/tolk.json).
   - Build native Rust AVX2 core &amp; release bundle:
 
   ```powershell
@@ -165,7 +165,7 @@ Inference stays on the device. Checking for updates contacts GitHub. Automatic c
   $env:RUSTFLAGS = "-C target-cpu=x86-64-v3"
   cargo build --release --lib
   cd ../..
-  python build_release.py
+  python packaging/build_release.py
   ```
 </details>
 
@@ -212,8 +212,8 @@ Zero cloud dependencies, zero `Node.js` — native **`tolk_core.dll`** (`686 KB`
   <a href="https://huggingface.co/spaces/Pulse114/tolk">Live Demo</a> ·
   <a href="https://github.com/Oxyg1/tolk/releases/latest">Windows Releases</a> ·
   <a href="QUALITY.md">Benchmarks</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="LICENSE">AGPL-3.0</a> ·
+  <a href="../.github/SECURITY.md">Security</a> ·
+  <a href="../.github/CONTRIBUTING.md">Contributing</a> ·
+  <a href="../LICENSE">AGPL-3.0</a> ·
   <a href="COMMERCIAL_LICENSE.md">Commercial License</a>
 </p>

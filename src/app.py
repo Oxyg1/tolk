@@ -48,14 +48,14 @@ from win_input import (
 
 APP_NAME = 'Tolk'
 FROZEN = getattr(sys, 'frozen', False)
-BASE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) if FROZEN else Path(__file__).resolve().parent
+BASE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) if FROZEN else Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR if SELF_TEST else (Path(os.environ.get('APPDATA', str(BASE_DIR))) / 'Tolk') if FROZEN else BASE_DIR
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_PATH = DATA_DIR / 'config.json'
 STATS_PATH = DATA_DIR / 'stats.json'
 LOG_PATH = DATA_DIR / 'debug.log'
 FLAG_PATH = DATA_DIR / 'open_ui.flag'
-ICON_PATH = BASE_DIR / 'tolk.ico'
+ICON_PATH = (BASE_DIR / 'tolk.ico') if FROZEN else (Path(__file__).resolve().parent / 'tolk.ico')
 SPACE_URL = 'https://huggingface.co/spaces/Pulse114/tolk'
 STARTUP_LNK = Path(os.environ.get('APPDATA', '')) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs' / 'Startup' / 'Tolk.lnk'
 
@@ -338,7 +338,7 @@ class MakesSenseApp:
             work_dir = str(Path(sys.executable).parent)
         else:
             target_path = shutil.which('pythonw.exe') or sys.executable.replace('python.exe', 'pythonw.exe')
-            args_str = f'"{BASE_DIR / "app.py"}" --minimized'
+            args_str = f'"{Path(__file__).resolve()}" --minimized'
             work_dir = str(BASE_DIR)
         cmd = (
             f"$w=New-Object -ComObject WScript.Shell;"

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 BASE = Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(BASE))
+sys.path.insert(0,str(BASE/'src'))
 import app
 from pearl_bridge import PearlBridge, checked
 
