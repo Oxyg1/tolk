@@ -5,6 +5,7 @@
 
 use std::env;
 use std::fs;
+use std::io::{self, Cursor};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -44,25 +45,28 @@ fn install_dir() -> PathBuf {
     PathBuf::from(base)
 }
 
-fn extract_zip(zip_path: &Path, dest_parent: &Path) -> bool {
-    let z = zip_path.to_string_lossy().to_string();
-    let d = dest_parent.to_string_lossy().to_string();
-    // Fast built-in Windows 10/11 tar.exe (~0.4s)
-    if run_hidden("tar.exe", &["-xf", &z, "-C", &d]) {
-        if dest_parent.join("Tolk").join("Tolk.exe").exists() {
-            return true;
+fn extract_embedded_zip(dest_parent: &Path) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(PAYLOAD_ZIP))
+        .map_err(|e| format!("open zip: {e}"))?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| format!("entry {i}: {e}"))?;
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(format!("unsafe zip entry: {}", entry.name()));
+        };
+        let out_path = dest_parent.join(rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+            }
+            let mut out_file = fs::File::create(&out_path)
+                .map_err(|e| format!("create {}: {e}", out_path.display()))?;
+            io::copy(&mut entry, &mut out_file)
+                .map_err(|e| format!("write {}: {e}", out_path.display()))?;
         }
     }
-    // Fallback: PowerShell Expand-Archive
-    let ps = format!(
-        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-        z.replace('\'', "''"),
-        d.replace('\'', "''")
-    );
-    run_hidden(
-        "powershell.exe",
-        &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
-    ) && dest_parent.join("Tolk").join("Tolk.exe").exists()
+    Ok(())
 }
 
 fn create_shortcuts(app_dir: &Path) {
@@ -98,6 +102,7 @@ fn create_shortcuts(app_dir: &Path) {
 }
 
 fn fail(text: &str) -> ! {
+    eprintln!("tolk_setup error: {text}");
     if env::var("TOLK_SETUP_DRY").ok().as_deref() != Some("1") {
         msg_err(text);
     }
@@ -141,15 +146,8 @@ fn main() {
     if !wait_for_exit(&parent.join("Tolk")) {
         fail("Закройте Tolk через меню в трее и повторите установку.");
     }
-    let tmp_zip = env::temp_dir().join(format!("tolk_setup_{}.zip", std::process::id()));
-    if let Err(e) = fs::write(&tmp_zip, PAYLOAD_ZIP) {
-        fail(&format!("Не удалось записать временный файл: {e}"));
-    }
-
-    let ok = extract_zip(&tmp_zip, &parent);
-    let _ = fs::remove_file(&tmp_zip);
-    if !ok {
-        fail("Ошибка распаковки Tolk. Попробуйте Tolk-Windows-x64-Portable.zip.");
+    if let Err(e) = extract_embedded_zip(&parent) {
+        fail(&format!("Ошибка распаковки Tolk ({e}). Попробуйте Tolk-Windows-x64-Portable.zip."));
     }
 
     let app_dir = parent.join("Tolk");
