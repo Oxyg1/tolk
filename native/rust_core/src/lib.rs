@@ -114,6 +114,26 @@ pub extern "C" fn ms_vsyo(prefix: *const c_char, word: *const c_char) -> i32 {
     crate::vsyo::confidence(read_str(prefix), read_str(word))
 }
 
+/// Read-only preview with respect to the live typing context. Calls are
+/// serialized with the runtime's other engine calls by NativeRussianEngine.
+#[no_mangle]
+pub extern "C" fn ms_pearl_preview(
+    eng: *mut RuEngine, prefix: *const c_char, word: *const c_char,
+    compare: i32, out: *mut c_char, cap: i32,
+) -> i32 {
+    if eng.is_null() { return 0; }
+    let engine = unsafe { &mut *eng };
+    let raw = read_str(word);
+    let key = fnv64(&norm_ru(raw));
+    let restore = compare != 0 && engine.user_valid.remove(&key);
+    let result = engine.find_fix_stateless(read_str(prefix), raw);
+    if restore { engine.user_valid.insert(key); }
+    match result {
+        Some((new_word, _)) => write_out(&new_word, out, cap),
+        None => 0,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn ms_find_fix(
     eng: *mut RuEngine,

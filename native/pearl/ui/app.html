@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>TOLK · Pearl</title>
+<style>STYLE_BLOCK</style>
+</head>
+<body>
+<div id="shell">
+<aside>
+ <div class="brand">TOLK<span>.</span></div>
+ <nav id="nav" aria-label="Разделы"></nav>
+ <div class="bottom">
+  <div id="prefs"></div>
+  <div class="theme" id="mode" role="group" aria-label="Тема оформления"></div>
+ </div>
+</aside>
+<main>
+ <header><h1 id="pageTitle" tabindex="-1">Обзор</h1><button id="privacy" aria-haspopup="dialog"></button></header>
+ <div id="pauseNote" hidden><span>Проверка на паузе</span><button class="key" id="resume">Включить</button></div>
+ <section id="home">
+  <div class="studio">
+   <div class="keyboard" role="img" aria-label="Механическая клавиатура TOLK"></div>
+   <div class="state"><h2><i></i><span id="status">TOLK включён</span></h2>
+   <p id="subtitle">Исправляет текст при наборе</p>
+   <button class="key" id="power"></button></div>
+  </div>
+  <div class="lineTitle"><h2><label for="entry">Пробный набор</label></h2><button class="link" id="example"></button></div>
+  <div class="entryBox">
+   <div id="editor"><div id="tint" aria-hidden="true"></div><input id="entry" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="hint" maxlength="160" placeholder="Напишите что-нибудь"></div>
+   <button class="clear" aria-label="Очистить поле" title="Очистить поле" id="clear"></button>
+   <button id="space" class="key"></button>
+  </div>
+  <div class="feedback" aria-live="polite" id="hint"></div>
+  <div class="lineTitle"><h2>Быстрые настройки</h2><button class="link" id="all"></button></div>
+  <div id="quick"></div><div id="usage"></div>
+ </section>
+ <section id="detail" aria-labelledby="pageTitle" hidden></section>
+</main></div>
+<dialog id="dialog" aria-labelledby="modalHeading"><form method="dialog"><button class="clear" id="dismiss" aria-label="Закрыть"></button></form>
+<h2 id="modalHeading">Обработка на устройстве</h2>
+<p>Tolk исправляет текст на этом компьютере. Модели работают без сети. Слова и настройки сохраняются в профиле Windows.</p>
+<p>Проверка обновлений обращается к GitHub. Автоматическая проверка и запись отладочного журнала отключены по умолчанию.</p>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script>SCRIPT_BLOCK</script>
+</body></html>

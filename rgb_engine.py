@@ -245,7 +245,7 @@ class OpenRGBController:
             # Bright distinct colors for top-3 predicted keys (#1 hottest -> #3)
             palette = [(255, 65, 10), (255, 150, 0), (255, 225, 0)]
             for ch, pct in top_next:
-                if len(new_cols) >= 3:
+                if len(new_cols) >= getattr(self, 'prediction_count', 3):
                     break
                 kid = table.get(ch.lower())
                 if not kid or kid in new_cols:

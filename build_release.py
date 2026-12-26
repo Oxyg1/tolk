@@ -1,6 +1,7 @@
 """Build standalone 100%-original Windows release (Tolk.exe + Tolk-Windows-x64.zip + SHA256SUMS.txt)
 using portable x86-64-v3 (AVX2) Rust DLL, zero Node.js, zero third-party weights."""
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,12 @@ def sha256_file(path: Path) -> str:
 
 def main() -> None:
     REL.mkdir(parents=True, exist_ok=True)
+    # Rebuild the offline interface before compiling the native shell.
+    project = BASE / 'native' / 'pearl'
+    subprocess.run([sys.executable, 'bundle.py'], cwd=project, check=True)
+    env = dict(os.environ)
+    env.pop('RUSTFLAGS', None)
+    subprocess.run(['cargo','build','--release','--locked'],cwd=project,env=env,check=True)
     # Clean legacy KlavaAI release artifacts if present
     for old in (REL / 'KlavaAI', REL / 'KlavaAI-Windows-x64.zip'):
         if old.is_dir():
@@ -44,10 +51,10 @@ def main() -> None:
 
     cmd = [
         sys.executable, '-m', 'PyInstaller',
-        '--noconfirm', '--clean', '--windowed', '--onedir',
-        '--name', 'Tolk',
+        '--noconfirm', '--clean', '--console', '--onedir',
+        '--name', 'TolkRuntime',
         '--icon', str(BASE / 'tolk.ico'),
-        '--distpath', str(REL),
+        '--distpath', str(BASE / 'build_pearl'),
         '--workpath', str(BASE / 'build_pyi'),
         '--specpath', str(BASE / 'build_pyi'),
         '--add-data', f'{BASE / "tolk.ico"};.',
@@ -74,11 +81,21 @@ def main() -> None:
     subprocess.run(cmd, check=True)
 
     app_dir = REL / 'Tolk'
-    for doc in ('README.md', 'LICENSE', 'QUALITY.md'):
+    # Stage from a fresh PyInstaller directory, never include a local profile.
+    runtime = BASE / 'build_pearl' / 'TolkRuntime'
+    if app_dir.exists():
+        if app_dir.is_symlink() or app_dir.resolve() != REL.resolve()/'Tolk':
+            raise RuntimeError('Unexpected release directory')
+        shutil.rmtree(app_dir)
+    shutil.copytree(runtime,app_dir)
+    shutil.copy2(project/'target'/'release'/'tolk-pearl.exe',app_dir/'Tolk.exe')
+    shutil.copy2(project/'ui'/'tabler-LICENSE.txt',app_dir/'Tabler-LICENSE.txt')
+    for doc in ('README.md', 'LICENSE', 'QUALITY.md', 'RELEASE_NOTES_v1.3.0.md'):
         p = BASE / doc
         if p.exists():
             shutil.copy2(p, app_dir / doc)
 
+    subprocess.run([str(app_dir/'Tolk.exe'),'--self-test'],check=True,timeout=60)
     zip_path = REL / 'Tolk-Windows-x64.zip'
     if zip_path.exists():
         zip_path.unlink()

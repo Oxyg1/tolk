@@ -2,17 +2,11 @@
 
 Tolk uses a Windows low-level keyboard hook (`WH_KEYBOARD_LL`) solely to deliver local neural autocomplete, typo fixing, EN/RU layout switching, and Enter Guard secret protection.
 
-## Zero Network Guarantee (Verify in 30 Seconds)
+## Windows app and network boundaries
 
-Any keyboard utility deserves skepticism. Tolk makes **0 outbound HTTP, HTTPS, DNS, WebSocket, or telemetry requests** from both the Windows app and the WebAssembly demo.
+Tolk.exe hosts the Pearl UI in a local WebView2 window. TolkRuntime.exe runs the existing keyboard, tray and device integration with the local Rust model. They communicate using inherited process pipes. Pearl has no listening web server. The UI bundles fonts and images and disables network connections in its page policy.
 
-Verify this yourself on Windows by blocking `Tolk.exe` in Windows Firewall:
-
-```powershell
-New-NetFirewallRule -DisplayName "Block Tolk Outbound" -Direction Outbound -Program "C:\Tolk\Tolk.exe" -Action Block
-```
-
-Tolk continues operating at 100% capability (autofix, layout switch, Tab phrase completion, Enter Guard, OpenRGB) with zero errors.
+Text inference runs offline. Optional release checks and downloads contact GitHub from the runtime. Automatic checks are off by default. OpenRGB can connect to its local SDK endpoint. WebView2 is a Microsoft system component with its own servicing behavior. A firewall rule for Tolk.exe alone does not cover the background process or WebView2.
 
 ## Local Data Perimeter
 

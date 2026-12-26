@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.1.0)'
+        description: 'Release tag (e.g. v1.3.0)'
         required: true
-        default: 'v1.1.0'
+        default: 'v1.3.0'
 
 permissions:
   contents: write
@@ -22,9 +22,12 @@ jobs:
 
       - name: Determine tag
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { $env:INPUT_TAG }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a semantic version tag' }
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Setup Rust + wasm32 target
@@ -92,96 +95,21 @@ jobs:
               print(f"Verified {name} ({len(data)/1048576:.2f} MB)")
           '@ | python -
 
-      - name: Build Windows portable ZIP, 1-Click Setup EXE, Pro v5 ZIP, and Chrome Extension
+      - name: Package and verify Pearl, portable, setup, Pro and browser extension
         shell: pwsh
-        run: |
-          $tag = "${{ steps.meta.outputs.tag }}"
-          python build_release.py
-          python browser-extension/build_extension.py
-
-          Push-Location native/tolk_setup
-          $env:RUSTFLAGS = ""
-          cargo build --release
-          Pop-Location
-
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "native/tolk_setup/target/release/tolk_setup.exe" "dist/Tolk-Setup-$tag-x64.exe" -Force
-          Copy-Item "native/tolk_setup/target/release/tolk_setup.exe" "dist/Tolk-Setup-x64.exe" -Force
-          Copy-Item "release/Tolk-Windows-x64.zip" "dist/Tolk-Windows-x64-Portable.zip" -Force
-          Copy-Item "release/Tolk-Chrome-Extension.zip" "dist/Tolk-Chrome-Extension.zip" -Force
-
-          # Package separate Pro v5 Q6-QAT model pack + final SHA256SUMS.txt
-          $env:REL_TAG = $tag
-          @'
-          import hashlib, os, zipfile
-          from pathlib import Path
-
-          tag = os.environ["REL_TAG"]
-          dist = Path("dist")
-          pro_zip = dist / "Tolk-Pro-Model-v5.zip"
-          readme_pro = (
-              "Tolk Pro v5 (RuPhrase Pro 24K BPE, NRP3 Q6-QAT, 17.66 MB)\n"
-              "=========================================================\n"
-              "1. Copy engine/ru_phrase_pro.bin into your Tolk Settings folder (%APPDATA%\\Tolk\\) or next to Tolk.exe.\n"
-              "2. Open Tolk Settings -> Подсказки -> enable 'Модель Pro'.\n"
-              "3. 97.70% (+right-ctx), 96.43% (3,000 typos), 88.56% (1,600 doubles), 1.26 ms CPU, 0 bytes to network.\n"
-          )
-          with zipfile.ZipFile(pro_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-              zf.write("engine/ru_phrase_pro.bin", "engine/ru_phrase_pro.bin")
-              zf.writestr("README_PRO.txt", readme_pro.encode("utf-8"))
-
-          def sha256(p: Path) -> str:
-              h = hashlib.sha256()
-              with p.open("rb") as f:
-                  for ch in iter(lambda: f.read(1 << 20), b""):
-                      h.update(ch)
-              return h.hexdigest()
-
-          ordered = [
-              f"Tolk-Setup-{tag}-x64.exe",
-              "Tolk-Setup-x64.exe",
-              "Tolk-Windows-x64-Portable.zip",
-              "Tolk-Pro-Model-v5.zip",
-              "Tolk-Chrome-Extension.zip",
-          ]
-          lines = [f"{sha256(dist / n)}  {n}" for n in ordered]
-          (dist / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-          print("\n".join(lines))
-          '@ | python -
-
-          # Smoke-test the 1-click installer extraction (Wait for GUI subsystem EXE)
-          $td = Join-Path $env:TEMP "tolk_ci_smoke"
-          $env:TOLK_INSTALL_DIR = $td
-          $env:TOLK_SETUP_DRY = "1"
-          Start-Process -FilePath "dist/Tolk-Setup-$tag-x64.exe" -Wait
-          if (-not (Test-Path "$td\Tolk\Tolk.exe")) { throw "1-click installer dry-run failed!" }
-          Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: python package_windows.py "$env:RELEASE_TAG"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Tolk ${{ steps.meta.outputs.tag }} — Local RU+EN Neural Keyboard (0 bytes to network)"
+          target_commitish: ${{ github.sha }}
+          name: "Tolk ${{ steps.meta.outputs.tag }} · Pearl"
+          draft: false
           make_latest: true
-          body: |
-            ### ⚡ Быстрый старт в 1 клик (Windows 10/11, x64)
-            1. Скачайте **`Tolk-Setup-${{ steps.meta.outputs.tag }}-x64.exe`** ниже и просто запустите.
-            2. Установка идёт в `%LOCALAPPDATA%\Tolk` за ~1 секунду **без прав администратора**, создаёт ярлык на Рабочем столе / в Пуске и сразу запускает Tolk.
-
-            > 💡 **Портативная версия без установки:** `Tolk-Windows-x64-Portable.zip` (распакуйте и запустите `Tolk\Tolk.exe`).
-            > 🧠 **Усиленная модель Tolk Pro v5 (`97.70%` точность, `17.66 МБ` Q6-QAT):** скачайте `Tolk-Pro-Model-v5.zip`, положите `ru_phrase_pro.bin` в папку `engine\` рядом с `Tolk.exe` и включите **Модель Pro** в настройках.
-            > 🌐 **Chrome / Edge / Brave (Windows, macOS, Linux):** `Tolk-Chrome-Extension.zip` (`5.05 МБ`, 0 сетевых прав).
-
-            ---
-
-            ### ⚡ 1-Click Install (Windows 10/11, x64)
-            Download and run **`Tolk-Setup-${{ steps.meta.outputs.tag }}-x64.exe`** — zero admin rights, zero Python/Node.js, installs in ~1 second and launches Tolk immediately.
-
-            ### 🔒 Verify 0 Bytes Sent to Network in 30 Seconds
-            ```powershell
-            New-NetFirewallRule -DisplayName "Block Tolk" -Direction Outbound -Program "$env:LOCALAPPDATA\Tolk\Tolk.exe" -Action Block
-            ```
-            Every feature continues working at 100% with zero errors. Built reproducibly from source by GitHub Actions; hashes verified in `SHA256SUMS.txt`.
+          body_path: RELEASE_NOTES_${{ steps.meta.outputs.tag }}.md
           files: |
             dist/Tolk-Setup-${{ steps.meta.outputs.tag }}-x64.exe
             dist/Tolk-Setup-x64.exe

@@ -26,7 +26,10 @@ fn msg_err(text: &str) {
     let script = format!(
         "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('{escaped}','Tolk Setup','OK','Error') | Out-Null"
     );
-    let _ = run_hidden("powershell.exe", &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script]);
+    let _ = run_hidden(
+        "powershell.exe",
+        &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script],
+    );
 }
 
 fn install_dir() -> PathBuf {
@@ -56,12 +59,17 @@ fn extract_zip(zip_path: &Path, dest_parent: &Path) -> bool {
         z.replace('\'', "''"),
         d.replace('\'', "''")
     );
-    run_hidden("powershell.exe", &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
-        && dest_parent.join("Tolk").join("Tolk.exe").exists()
+    run_hidden(
+        "powershell.exe",
+        &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
+    ) && dest_parent.join("Tolk").join("Tolk.exe").exists()
 }
 
 fn create_shortcuts(app_dir: &Path) {
-    let exe = app_dir.join("Tolk.exe").to_string_lossy().replace('\'', "''");
+    let exe = app_dir
+        .join("Tolk.exe")
+        .to_string_lossy()
+        .replace('\'', "''");
     let wd = app_dir.to_string_lossy().replace('\'', "''");
     let ico = app_dir.join("_internal").join("tolk.ico");
     let icon_loc = if ico.exists() {
@@ -83,39 +91,79 @@ fn create_shortcuts(app_dir: &Path) {
            $sc.Save(); \
          }}"
     );
-    let _ = run_hidden("powershell.exe", &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]);
+    let _ = run_hidden(
+        "powershell.exe",
+        &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
+    );
+}
+
+fn fail(text: &str) -> ! {
+    if env::var("TOLK_SETUP_DRY").ok().as_deref() != Some("1") {
+        msg_err(text);
+    }
+    std::process::exit(1)
+}
+
+// The updater exits asynchronously. Never stop unrelated portable installations.
+fn wait_for_exit(dir: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    for _ in 0..50 {
+        let released = [
+            "Tolk.exe",
+            "TolkRuntime.exe",
+            "_internal/engine/tolk_core.dll",
+        ]
+        .iter()
+        .all(|name| {
+            let p = dir.join(name);
+            !p.exists()
+                || fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .share_mode(0)
+                    .open(p)
+                    .is_ok()
+        });
+        if released {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 fn main() {
     let test_only = env::var("TOLK_SETUP_DRY").ok().as_deref() == Some("1");
     let parent = install_dir();
     if let Err(e) = fs::create_dir_all(&parent) {
-        msg_err(&format!("Не удалось создать папку установки: {e}"));
-        return;
+        fail(&format!("Не удалось создать папку установки: {e}"));
     }
-
-    if !test_only {
-        let _ = run_hidden("taskkill.exe", &["/F", "/IM", "Tolk.exe"]);
-        std::thread::sleep(std::time::Duration::from_millis(250));
+    if !wait_for_exit(&parent.join("Tolk")) {
+        fail("Закройте Tolk через меню в трее и повторите установку.");
     }
-
     let tmp_zip = env::temp_dir().join(format!("tolk_setup_{}.zip", std::process::id()));
     if let Err(e) = fs::write(&tmp_zip, PAYLOAD_ZIP) {
-        msg_err(&format!("Не удалось распаковать архив во временную папку: {e}"));
-        return;
+        fail(&format!("Не удалось записать временный файл: {e}"));
     }
 
     let ok = extract_zip(&tmp_zip, &parent);
     let _ = fs::remove_file(&tmp_zip);
     if !ok {
-        msg_err("Ошибка распаковки Tolk. Попробуйте Tolk-Windows-x64-Portable.zip.");
-        return;
+        fail("Ошибка распаковки Tolk. Попробуйте Tolk-Windows-x64-Portable.zip.");
     }
 
     let app_dir = parent.join("Tolk");
     let exe = app_dir.join("Tolk.exe");
+    if !exe.is_file()
+        || !app_dir.join("TolkRuntime.exe").is_file()
+        || !app_dir.join("_internal/engine/tolk_core.dll").is_file()
+    {
+        fail("Распакованы не все файлы Tolk. Повторите установку.");
+    }
     if !test_only {
         create_shortcuts(&app_dir);
-        let _ = Command::new(&exe).current_dir(&app_dir).spawn();
+        if Command::new(&exe).current_dir(&app_dir).spawn().is_err() {
+            fail("Tolk установлен. Запустите Tolk.exe из папки установки.");
+        }
     }
 }

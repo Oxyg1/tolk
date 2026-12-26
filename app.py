@@ -18,6 +18,7 @@ from personal_memory import PersonalMemory
 from rgb_engine import OpenRGBController
 from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, is_ru_char
 from settings_ui import SettingsWindow
+from pearl_bridge import PearlBridge, CHILD, SELF_TEST, smoke_test
 from updater import APP_VERSION, AUTO_CHECK_INTERVAL_SEC, ReleaseUpdater
 from win_input import (
     EDIT_NAV_VKS,
@@ -48,7 +49,7 @@ from win_input import (
 APP_NAME = 'Tolk'
 FROZEN = getattr(sys, 'frozen', False)
 BASE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) if FROZEN else Path(__file__).resolve().parent
-DATA_DIR = (Path(os.environ.get('APPDATA', str(BASE_DIR))) / 'Tolk') if FROZEN else BASE_DIR
+DATA_DIR = BASE_DIR if SELF_TEST else (Path(os.environ.get('APPDATA', str(BASE_DIR))) / 'Tolk') if FROZEN else BASE_DIR
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_PATH = DATA_DIR / 'config.json'
 STATS_PATH = DATA_DIR / 'stats.json'
@@ -82,6 +83,8 @@ def log(msg: str) -> None:
         pass
 
 DEFAULT_CONFIG = {
+    'pearl_theme': 'light', 'pearl_motion': True, 'pearl_compact': False,
+    'rgb_count': 3, 'remember_reverts': True,
     'enabled': True,
     'autocomplete': True,
     'multi_word': True,
@@ -120,11 +123,17 @@ def load_config() -> dict:
     return cfg
 
 
+_config_lock = threading.Lock()
+
+
 def save_config(cfg: dict) -> None:
-    try:
-        CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
-    except Exception:
-        pass
+    with _config_lock:
+        tmp = CONFIG_PATH.with_suffix('.tmp')
+        try:
+            tmp.write_text(json.dumps(dict(cfg), indent=2, ensure_ascii=False), encoding='utf-8')
+            os.replace(tmp, CONFIG_PATH)
+        except OSError:
+            log('Settings could not be saved')
 
 
 DEFAULT_STATS = {'completed': 0, 'fixed': 0, 'switched': 0, 'guarded': 0}
@@ -222,7 +231,9 @@ class MakesSenseApp:
             on_log=self._record,
         )
         self.settings_ui = SettingsWindow(self)
-        self.hud = FloatingHUD(on_open_settings=self.settings_ui.open, flag_path=FLAG_PATH)
+        self.pearl = PearlBridge(self) if CHILD else None
+        self.rgb.prediction_count = self.cfg.get('rgb_count', 3)
+        self.hud = FloatingHUD(on_open_settings=self.pearl.open if self.pearl else self.settings_ui.open, flag_path=FLAG_PATH)
         self.hud.apply_style(self.cfg['hud'], self.cfg.get('hud_position', 'caret'), self.cfg.get('hud_alpha', 0.95))
         self.hook = KeyboardHook(
             self._on_keydown,
@@ -272,7 +283,9 @@ class MakesSenseApp:
     def update_setting(self, key: str, val) -> None:
         self.cfg[key] = val
         save_config(self.cfg)
-        if key == 'guard_hold_sec':
+        if key == 'rgb_count':
+            self.rgb.prediction_count = int(val)
+        elif key == 'guard_hold_sec':
             self.ru.hold_sec = float(val)
             self.en.hold_sec = float(val)
         elif key == 'rgb_enabled':
@@ -314,7 +327,7 @@ class MakesSenseApp:
                 pass
             return
         if FROZEN:
-            target_path = sys.executable
+            target_path = str(Path(sys.executable).with_name("Tolk.exe"))
             args_str = '--minimized'
             work_dir = str(Path(sys.executable).parent)
         else:
@@ -425,6 +438,11 @@ class MakesSenseApp:
             return False
 
         hwnd = get_foreground_hwnd()
+        if self.pearl and hwnd and hwnd == self.pearl.hwnd:
+            if self._last_hwnd != hwnd:
+                self._last_hwnd = hwnd
+                self._reset_context()
+            return False
         hud_hwnd = getattr(self.hud, '_hwnd', 0)
         if hwnd and hwnd != hud_hwnd:
             raw_title = get_window_title(hwnd)
@@ -504,7 +522,7 @@ class MakesSenseApp:
                 _, old_w, new_w, lang, is_layout, delim = self._last_fix
                 self._last_fix = None
                 learned = False
-                if lang == 'ru' and not is_layout and ' ' not in old_w:
+                if self.cfg.get('remember_reverts', True) and lang == 'ru' and not is_layout and ' ' not in old_w:
                     key = old_w.lower().replace('ё', 'е')
                     self._revert_counts[key] = self._revert_counts.get(key, 0) + 1
                     prior_fixes = len(self._recent_fix_times.get(key, []))
@@ -569,7 +587,7 @@ class MakesSenseApp:
         if ch == ' ' and self._raw_token:
             tok_space = self._raw_token
             self._raw_token = ''
-            if self.cfg.get('layout_switch', True) and all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
+            if self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space) and all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
                 sw = self.layout.check_en_to_ru(tok_space)
                 if sw:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
@@ -577,7 +595,7 @@ class MakesSenseApp:
                     self.ru.line = (self.ru.line + new_w + ' ')[-128:]
                     self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
                     return True
-            elif self.cfg.get('layout_switch', True) and self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
+            elif self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space) and self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
                 sw = self.layout.check_ru_to_en_priority(tok_space)
                 if sw:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
@@ -632,7 +650,7 @@ class MakesSenseApp:
             return True
 
         # Check fuzzy EN -> RU (+ 1 typo) and RU -> EN Layout Switcher AFTER native typo fixers found NO fix!
-        if ch == ' ' and tok_space and self.cfg.get('layout_switch', True):
+        if ch == ' ' and tok_space and self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space):
             if all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
                 sw = self.layout.check_en_to_ru_fuzzy(tok_space)
                 if sw:
@@ -860,6 +878,8 @@ class MakesSenseApp:
             except OSError:
                 pass
         self._record('STARTING Tolk (100% local Rust RU+EN)')
+        if self.pearl:
+            self.pearl.start()
         self.hook.start()
         threading.Thread(target=self._rgb_pred_loop, daemon=True, name='rgb-pred').start()
         threading.Thread(target=self._pause_loop, daemon=True, name='pause-poll').start()
@@ -875,6 +895,8 @@ class MakesSenseApp:
         self.hud.run_mainloop()
 
     def shutdown(self) -> None:
+        if not self._running:
+            return
         self._running = False
         self._rgb_pred_ev.set()
         self._flush_stats()
@@ -891,6 +913,11 @@ class MakesSenseApp:
 
 def main() -> None:
     import ctypes
+    if FROZEN and not CHILD:
+        subprocess.Popen([str(Path(sys.executable).with_name('Tolk.exe')), *sys.argv[1:]])
+        return
+    if SELF_TEST:
+        raise SystemExit(smoke_test(BASE_DIR, DEFAULT_CONFIG, APP_VERSION))
     minimized = '--minimized' in sys.argv
     mutex = ctypes.windll.kernel32.CreateMutexW(None, False, 'TolkKeyboardWinMutex_v1')
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS

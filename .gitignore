@@ -11,3 +11,14 @@ config.json
 personal_memory.json
 user_words.txt
 open_ui.flag
+/engine/
+/native/pearl/target/
+/native/tolk_setup/target/
+/dist/
+/build_pearl/
+stats.json
+/native/pearl/ui/pearl.html
+/native/pearl/target-*.log
+/build_prep.log
+/native/pearl/ui/fix*.webp
+/native/pearl/ui/layout*.webp

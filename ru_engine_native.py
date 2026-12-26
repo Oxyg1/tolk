@@ -128,6 +128,7 @@ class NativeRussianEngine:
         self.pro_size_mb = (self.pro_path.stat().st_size / 1048576.0) if self.pro_available else 0.0
         self.pro_loaded = False
         self.pro_active = False
+        self._user_words = set()
         self._load_user()
 
         flags = self._dll.ms_ready_flags(self._ptr)
@@ -250,6 +251,7 @@ class NativeRussianEngine:
         for line in self.user_path.read_text(encoding='utf-8').splitlines():
             w = line.strip()
             if w:
+                self._user_words.add(_norm(w))
                 self._dll.ms_learn_word(self._ptr, w.encode('utf-8'))
 
     @_serialized
@@ -257,6 +259,7 @@ class NativeRussianEngine:
         nw = _norm(word.strip())
         if not nw:
             return
+        self._user_words.add(nw)
         self._dll.ms_learn_word(self._ptr, nw.encode('utf-8'))
         if self.user_path:
             existing = set(self.get_user_words())
@@ -278,6 +281,9 @@ class NativeRussianEngine:
                 words.append(w)
         return words
 
+    def has_exception(self, word: str) -> bool:
+        return bool(self._user_words) and _norm(word) in self._user_words
+
     @_serialized
     def remove_user_word(self, word: str) -> None:
         nw = _norm(word.strip())
@@ -287,6 +293,7 @@ class NativeRussianEngine:
                 self.user_path.write_text('\n'.join(words) + ('\n' if words else ''), encoding='utf-8')
             except Exception:
                 pass
+        self._user_words.discard(nw)
         self._dll.ms_unlearn_word(self._ptr, nw.encode('utf-8'))
 
     @_serialized
@@ -334,8 +341,9 @@ class NativeRussianEngine:
                 return {'oldWord': word, 'newWord': new_w, 'conf': int(conf_s)}
         return None
 
-    def _check_post_pair(self, w: str, corrected: str) -> dict | None:
-        prefix = self.line[:-len(w)]
+    def _check_post_pair(self, w: str, corrected: str, *, preview_line=None) -> dict | None:
+        line = self.line if preview_line is None else preview_line
+        prefix = line[:-len(w)]
         if not prefix.endswith(' '):
             return None
         before = prefix.rstrip(' ')
@@ -343,7 +351,7 @@ class NativeRussianEngine:
             return None
         gap = prefix[len(before):]
         prev_raw = before.split()[-1]
-        if not self.line.endswith(prev_raw + gap + w):
+        if not line.endswith(prev_raw + gap + w):
             return None
         nw = _norm(corrected)
         old = prev_raw + gap + w
@@ -704,7 +712,7 @@ class NativeEnglishEngine:
     @_serialized
     def find_fix(self, word: str, prefix: str = '') -> dict | None:
         """Read-only English typo check without mutating line buffer (used by LayoutSwitcher)."""
-        if not word or len(word) < 3:
+        if not word or len(word) < 3 or self._ru.has_exception(word) or word.lower()=='tolk':
             return None
         n = self._ru._dll.ms_en_find_fix(
             self._ru._ptr, prefix.encode('utf-8'), word.encode('utf-8'), self._buf, 256
@@ -727,7 +735,7 @@ class NativeEnglishEngine:
             w = self._current_word()
             start = len(self.line) - len(w)
             clean_left = (start == 0 or self.line[start - 1] in (' ', '\t', '\n', '(', '"'))
-            if w and len(w) >= (3 if ch == ' ' else 4) and clean_left:
+            if w and len(w) >= (3 if ch == ' ' else 4) and clean_left and not self._ru.has_exception(w) and w.lower()!='tolk':
                 prefix_before = self.line[:-len(w)] if len(self.line) >= len(w) else ''
                 t0 = time.perf_counter()
                 n = self._ru._dll.ms_en_find_fix(
