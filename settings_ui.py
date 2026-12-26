@@ -502,7 +502,8 @@ class SettingsWindow:
         # Right content header bar
         _k, p_title, p_sub = next(p for p in PAGES if p[0] == self._page)
         self.text(CX, 20, p_title, 25, INK, True)
-        self.text(CX, 53, p_sub, 13, SOFT)
+        self._page_sub = self.text(CX, 53, p_sub, 13, SOFT)
+        self._last_saved_str = ''
         on = self._value('enabled')
         st_lbl = 'АКТИВЕН · AVX2' if on else 'НА ПАУЗЕ'
         self.box(W - 32 - 162, 26, 162, 32, 16, CARD, '#214A3B' if on else LINE)
@@ -815,7 +816,7 @@ class SettingsWindow:
         os.startfile(str(getattr(self.app, 'data_dir', self.app.base_dir)))
 
     def _share_card(self):
-        from stats_card import render_stats_card
+        from stats_card import estimate_saved, format_saved_time, render_stats_card
         out_dir = Path(getattr(self.app, 'data_dir', self.app.base_dir)) / 'cards'
         fname = f"tolk-stats-{datetime.now().strftime('%Y%m%d-%H%M%S')}.png"
         label = 'Tolk Pro v5 · Rust AVX2' if getattr(self.app.ru, 'pro_available', False) and self._value('pro_model') else 'Tolk Standard · Rust AVX2'
@@ -897,6 +898,11 @@ class SettingsWindow:
                 self.c.itemconfigure(self._orb_ring, outline=_lerp_hex(OK, CARD, p) if on else LINE)
                 for key, item in self._stats.items():
                     self.c.itemconfigure(item, text=f"{int(self.app.stats.get(key, 0)):,}".replace(',', ' '))
+                sec, _keys = estimate_saved(self.app.stats)
+                saved_s = f'Статус, статистика и песочница  ·  сэкономлено ~{format_saved_time(sec)}' if sec > 0 else 'Статус, статистика и живая песочница'
+                if saved_s != getattr(self, '_last_saved_str', '') and getattr(self, '_page_sub', None):
+                    self._last_saved_str = saved_s
+                    self.c.itemconfigure(self._page_sub, text=saved_s)
                 ms = getattr(self.app.ru, 'last_infer_ms', 0.0)
                 if ms > 0:
                     self.c.itemconfigure(self._lat_lbl, text=f'{ms:.2f} мс · 0 Б в сеть')
