@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,40 @@ def sha(path):
 
 def run(*cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
+
+
+def pe_imports(path):
+    data = path.read_bytes()
+    pe = struct.unpack_from('<I', data, 0x3C)[0]
+    n_sec = struct.unpack_from('<H', data, pe + 6)[0]
+    opt_sz = struct.unpack_from('<H', data, pe + 20)[0]
+    magic = struct.unpack_from('<H', data, pe + 24)[0]
+    dd_off = pe + 24 + (112 if magic == 0x20B else 96)
+    imp_rva = struct.unpack_from('<I', data, dd_off + 8)[0]
+    if not imp_rva:
+        return []
+    secs = []
+    sec_off = pe + 24 + opt_sz
+    for i in range(n_sec):
+        vsize, va, rsz, rptr = struct.unpack_from('<IIII', data, sec_off + i * 40 + 8)
+        secs.append((va, max(vsize, rsz), rptr))
+    def rva2off(rva):
+        for va, span, rptr in secs:
+            if va <= rva < va + span:
+                return rptr + (rva - va)
+        return None
+    off = rva2off(imp_rva)
+    dlls = []
+    while off is not None:
+        _, _, _, name_rva, ft_rva = struct.unpack_from('<IIIII', data, off)
+        if not name_rva and not ft_rva:
+            break
+        noff = rva2off(name_rva)
+        if noff is not None:
+            end = data.find(b'\x00', noff)
+            dlls.append(data[noff:end].decode('ascii', 'ignore').lower())
+        off += 20
+    return dlls
 
 
 def validate(portable, installer):
@@ -43,14 +78,19 @@ def validate(portable, installer):
             run(installer,env=env,timeout=60)
             for name in paths:
                 assert sha(parent/name)==sha(temp/'portable'/name),name
-        # A second install must preserve custom files and model packs.
+        # Verify tolk_setup.exe links static CRT (never loads _internal/VCRUNTIME140.dll from PATH).
+        imports = set(pe_imports(installer))
+        forbidden_dlls = {d for d in imports if d.startswith(('vcruntime', 'msvcp', 'ucrtbase', 'api-ms-win-crt'))}
+        assert not forbidden_dlls, f'tolk_setup.exe must link static CRT (+crt-static), found: {forbidden_dlls}'
+        # A second install must preserve custom files and succeed even with PyInstaller's _internal in PATH.
         probe=parent/'Tolk'/'engine'/'user-probe.txt'
         probe.parent.mkdir(exist_ok=True)
         probe.write_text('keep')
-        run(installer,env=env,timeout=60)
+        poisoned_env=dict(env,PATH=f"{parent/'Tolk'/'_internal'};{env.get('PATH','')}")
+        run(installer,env=poisoned_env,timeout=60)
         assert probe.read_text()=='keep'
         run(parent/'Tolk'/'Tolk.exe','--self-test',env=env,timeout=60)
-        print('Portable, setup, repeat extraction, Cyrillic paths and WebView2 checks passed.')
+        print('Portable, setup, repeat extraction (poisoned PATH), static CRT, Cyrillic paths and WebView2 checks passed.')
 
 
 def main():

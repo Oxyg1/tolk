@@ -1,5 +1,6 @@
 """Pearl regression checks with real models and a disposable profile. No global input."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import sys
@@ -169,6 +170,26 @@ class PearlTests(unittest.TestCase):
         self.assertTrue(can_replace_dash('привет -'))
         self.assertFalse(can_replace_dash('привет --'))
         self.assertFalse(can_replace_dash('flag-'))
+
+    def test_clean_spawn_env(self):
+        from updater import _clean_spawn_env
+        app_root = Path(sys.executable).resolve().parent
+        old_path = os.environ.get('PATH', '')
+        old_meipass = os.environ.get('_MEIPASS')
+        try:
+            os.environ['_MEIPASS'] = str(app_root / '_internal')
+            os.environ['PATH'] = os.pathsep.join([str(app_root / '_internal'), str(app_root), r'C:\Windows\System32'])
+            cleaned = _clean_spawn_env()
+            self.assertNotIn('_MEIPASS', cleaned)
+            parts = [os.path.normcase(p) for p in cleaned['PATH'].split(os.pathsep)]
+            self.assertNotIn(os.path.normcase(str(app_root / '_internal')), parts)
+            self.assertIn(os.path.normcase(r'C:\Windows\System32'), parts)
+        finally:
+            os.environ['PATH'] = old_path
+            if old_meipass is None:
+                os.environ.pop('_MEIPASS', None)
+            else:
+                os.environ['_MEIPASS'] = old_meipass
 
 
 if __name__=='__main__':

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,7 +19,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = '1.3.3'
+APP_VERSION = '1.3.4'
 GITHUB_REPO = 'Oxyg1/tolk'
 RELEASES_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 RELEASES_PAGE = f'https://github.com/{GITHUB_REPO}/releases/latest'
@@ -94,6 +95,31 @@ def _extract_sha256_from_sums(sums_text: str, filename: str) -> str:
             if name == target:
                 return parts[0].lower()
     return ''
+
+
+def _clean_spawn_env() -> dict[str, str]:
+    """Strip PyInstaller DLL/runtime overrides before spawning an external installer."""
+    env = os.environ.copy()
+    for key in ('_MEIPASS', '_MEIPASS2', 'PYTHONHOME', 'PYTHONPATH', 'TCL_LIBRARY', 'TK_LIBRARY'):
+        env.pop(key, None)
+    try:
+        app_root = os.path.normcase(os.path.realpath(str(Path(sys.executable).resolve().parent)))
+    except Exception:
+        app_root = ''
+    if app_root and 'PATH' in env:
+        kept = []
+        for entry in env['PATH'].split(os.pathsep):
+            if not entry:
+                continue
+            try:
+                norm = os.path.normcase(os.path.realpath(entry))
+                if norm == app_root or norm.startswith(app_root + os.sep):
+                    continue
+            except Exception:
+                pass
+            kept.append(entry)
+        env['PATH'] = os.pathsep.join(kept)
+    return env
 
 
 def _select_setup_asset(assets: list[dict]) -> tuple[dict | None, dict | None]:
@@ -274,7 +300,16 @@ class ReleaseUpdater:
                 self._state = 'launching'
                 self._message = 'Запуск установщика...'
             self._log(f'UPDATE_INSTALL: verified SHA-256 for {dest.name}, launching')
-            subprocess.Popen([str(dest)], cwd=str(tmp_dir), close_fds=True)
+            cflags = 0
+            if os.name == 'nt':
+                cflags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+            subprocess.Popen(
+                [str(dest)],
+                cwd=str(tmp_dir),
+                env=_clean_spawn_env(),
+                creationflags=cflags,
+                close_fds=True,
+            )
             if self._on_shutdown:
                 time.sleep(0.25)
                 self._on_shutdown()

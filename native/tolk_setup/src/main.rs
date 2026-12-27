@@ -45,28 +45,107 @@ fn install_dir() -> PathBuf {
     PathBuf::from(base)
 }
 
-fn extract_embedded_zip(dest_parent: &Path) -> Result<(), String> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(PAYLOAD_ZIP))
-        .map_err(|e| format!("open zip: {e}"))?;
-    for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| format!("entry {i}: {e}"))?;
-        let Some(rel) = entry.enclosed_name() else {
-            return Err(format!("unsafe zip entry: {}", entry.name()));
-        };
-        let out_path = dest_parent.join(rel);
-        if entry.is_dir() {
-            fs::create_dir_all(&out_path).map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
-        } else {
-            if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+fn files_equal(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) else {
+        return false;
+    };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    matches!((fs::read(a), fs::read(b)), (Ok(ba), Ok(bb)) if ba == bb)
+}
+
+fn cleanup_stale_backups(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            cleanup_stale_backups(&p);
+        } else if p.extension().and_then(|s| s.to_str()) == Some("tolk-old") {
+            let _ = fs::remove_file(&p);
+        }
+    }
+}
+
+fn install_file(src: &Path, dst: &Path) -> Result<(), String> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    let mut last_err = String::new();
+    for attempt in 0..25 {
+        match fs::rename(src, dst) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                if dst.exists() && files_equal(src, dst) {
+                    let _ = fs::remove_file(src);
+                    return Ok(());
+                }
+                if dst.exists() && attempt == 3 {
+                    let mut bak_name = dst.file_name().unwrap_or_default().to_os_string();
+                    bak_name.push(".tolk-old");
+                    let bak = dst.with_file_name(bak_name);
+                    let _ = fs::remove_file(&bak);
+                    if fs::rename(dst, &bak).is_ok() && fs::rename(src, dst).is_ok() {
+                        let _ = fs::remove_file(&bak);
+                        return Ok(());
+                    }
+                }
+                last_err = format!("replace {}: {e}", dst.display());
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            let mut out_file = fs::File::create(&out_path)
-                .map_err(|e| format!("create {}: {e}", out_path.display()))?;
-            io::copy(&mut entry, &mut out_file)
-                .map_err(|e| format!("write {}: {e}", out_path.display()))?;
+        }
+    }
+    Err(last_err)
+}
+
+fn move_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("mkdir {}: {e}", dst.display()))?;
+    let entries = fs::read_dir(src).map_err(|e| format!("readdir {}: {e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("entry {}: {e}", src.display()))?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            move_tree(&from, &to)?;
+        } else {
+            install_file(&from, &to)?;
         }
     }
     Ok(())
+}
+
+fn extract_embedded_zip(dest_parent: &Path) -> Result<(), String> {
+    let staging = dest_parent.join(format!(".tolk-staging-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging).map_err(|e| format!("mkdir {}: {e}", staging.display()))?;
+    let res = (|| -> Result<(), String> {
+        let mut archive = zip::ZipArchive::new(Cursor::new(PAYLOAD_ZIP))
+            .map_err(|e| format!("open zip: {e}"))?;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| format!("entry {i}: {e}"))?;
+            let Some(rel) = entry.enclosed_name() else {
+                return Err(format!("unsafe zip entry: {}", entry.name()));
+            };
+            let out_path = staging.join(rel);
+            if entry.is_dir() {
+                fs::create_dir_all(&out_path)
+                    .map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+                }
+                let mut out_file = fs::File::create(&out_path)
+                    .map_err(|e| format!("create {}: {e}", out_path.display()))?;
+                io::copy(&mut entry, &mut out_file)
+                    .map_err(|e| format!("write {}: {e}", out_path.display()))?;
+            }
+        }
+        cleanup_stale_backups(&dest_parent.join("Tolk"));
+        move_tree(&staging, dest_parent)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    res
 }
 
 fn create_shortcuts(app_dir: &Path) {
@@ -112,11 +191,13 @@ fn fail(text: &str) -> ! {
 // The updater exits asynchronously. Never stop unrelated portable installations.
 fn wait_for_exit(dir: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
-    for _ in 0..50 {
+    for _ in 0..100 {
         let released = [
             "Tolk.exe",
             "TolkRuntime.exe",
             "_internal/engine/tolk_core.dll",
+            "_internal/python311.dll",
+            "_internal/VCRUNTIME140.dll",
         ]
         .iter()
         .all(|name| {

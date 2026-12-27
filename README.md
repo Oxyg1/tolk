@@ -146,7 +146,7 @@
 
 | Вариант | Что скачать | Кому подойдёт |
 |---|---|---|
-| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.3.3-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Установка в `%LOCALAPPDATA%\Tolk` без прав администратора |
+| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.3.4-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Установка в `%LOCALAPPDATA%\Tolk` без прав администратора |
 | **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Распаковать и запустить `Tolk.exe` без установки |
 | **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Оффлайн MV3-расширение (`5,05 МБ`, см. [`browser-extension/README.md`](browser-extension/README.md)) |
 | **Пакет Tolk Pro v5** *(опционально)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE модель (`16,4 МБ`, `0% <UNK>`) — ставится в 1 клик прямо в приложении (кнопка `Установить Pro`) |
