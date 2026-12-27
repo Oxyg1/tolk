@@ -11,7 +11,10 @@
   <a href="../README.md">Русский</a>
 </p>
 
-**TOLK** corrects typos and switches keyboard layouts as you type in Russian and English. It runs locally on your computer while you write messages, emails or documents.
+**TOLK brings smartphone-style T9 and neural autocorrect to Windows PCs.**  
+It is **not another Punto Switcher clone**: the core feature is 100% local neural autocorrect and **Tab** phrase completion. Type at full speed in Telegram, browsers, Word, or email while the local CPU model repairs key misses, transpositions, merged words, and context-dependent grammar in `0.84 ms` — completely offline.
+
+> Smart layout switching (`Ghbdtn → Привет`) is included as a bonus, so you don't need a second utility.
 
 <p align="center">
   <a href="#install">Install</a> ·
@@ -29,17 +32,6 @@
 </p>
 
 Type `Увидимся заврта` and press **Space**. TOLK swaps the two letters to give you `Увидимся завтра` (“See you tomorrow”). Press **Backspace** once to undo the correction.
-
-<details>
-<summary><b>Keyboard layout · Ghbdtn → Привет</b></summary>
-
-If you type Russian with the English layout active, press Space. TOLK converts the word and switches the layout.
-
-<p align="center">
-  <img src="assets/demo-layout.gif" alt="The same six keys switch from GHBDTN to ПРИВЕТ (hello)." width="100%" />
-</p>
-
-</details>
 
 <details>
 <summary><b>Context · пять минут or одну минуту</b></summary>
@@ -70,6 +62,17 @@ After `Доброе` (“Good”), TOLK suggests `утро` (“morning”). Pre
 </details>
 
 <details>
+<summary><b>Bonus: keyboard layout · Ghbdtn → Привет</b></summary>
+
+If you start typing Russian in the English layout, press Space — TOLK converts the word and switches the layout automatically, so you don't need a separate Punto Switcher.
+
+<p align="center">
+  <img src="assets/demo-layout.gif" alt="The same six keys switch from GHBDTN to ПРИВЕТ (hello)." width="100%" />
+</p>
+
+</details>
+
+<details>
 <summary><b>Enter Guard · catch a PIN before sending</b></summary>
 
 When Enter Guard is on and detects a PIN in a message, it holds **Enter**. The digits are masked in this illustration.
@@ -88,12 +91,12 @@ When Enter Guard is on and detects a PIN in a message, it holds **Enter**. The d
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>Neural Typo &amp; Space-Shift Repair</strong><br/>
-      Fixes 1–2 edit typos (<code>препятвсия → препятствия</code>), merged words (<code>какдела → как дела</code>), shifted spaces (<code>он не знае тгде → он не знает где</code>), Russian grammar (<code>-тся/-ться</code>, <code>всё/все</code>, <code>одеть/надеть</code>), and Russian <b>Typograph</b> (<code>"" → «»</code> and <code>-- → —</code>). One <code>Backspace</code> reverts.
+      <strong>Smartphone T9 for PC: Neural Autocorrect &amp; Context</strong><br/>
+      The core feature — fixes 1–2 edit typos (<code>препятвсия → препятствия</code>), merged words (<code>какдела → как дела</code>), shifted spaces (<code>он не знае тгде → он не знает где</code>), context grammar (<code>пять минут / одну минуту</code>, <code>-тся/-ться</code>, <code>всё/все</code>), <b>Tab</b> phrase completion, and Russian <b>Typograph</b> (<code>"" → «»</code>, <code>-- → —</code>). One <code>Backspace</code> reverts.
     </td>
     <td width="50%" valign="top">
-      <strong>Open-Source Punto Switcher Replacement</strong><br/>
-      <code>100%</code> EN→RU layout recall with <code>0.00%</code> false switches on <code>git commit</code>, <code>docker</code>, URLs, and <code>@mentions</code>. Convert any line or selection via <code>Ctrl+Shift+L</code> or <code>Pause</code>.
+      <strong>Bonus: Smart Layout Switching</strong><br/>
+      Replaces Punto Switcher without installing a second app: <code>100%</code> EN→RU layout recall with <code>0.00%</code> false switches on <code>git commit</code>, <code>docker</code>, URLs, and <code>@mentions</code>. Convert any line or selection via <code>Ctrl+Shift+L</code> or <code>Pause</code>.
     </td>
   </tr>
   <tr>
