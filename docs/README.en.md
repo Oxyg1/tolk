@@ -25,61 +25,49 @@ It is **not another Punto Switcher clone**: the core feature is 100% local neura
 </p>
 
 <a id="see-it-in-action"></a>
-## Autocorrect on Space
+## See It in Action
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/demo-typo.gif" alt="Neural typo correction in 0.84 ms" width="100%" /><br/>
+      <strong>Typos fixed in 0.84 ms on CPU</strong><br/>
+      <sub><code>Спсаибо</code> → <code>Спасибо</code>, merged words &amp; shifted spaces using keyboard geometry. One <code>Backspace</code> undoes.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/demo-context.gif" alt="Context-aware morphology and grammar" width="100%" /><br/>
+      <strong>Understands context, not a flat dictionary</strong><br/>
+      <sub><code>пять минту</code> → <code>минут</code>, <code>одну минту</code> → <code>минуту</code>. Handles Russian cases and grammar.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/demo-tab.gif" alt="Tab phrase completion" width="100%" /><br/>
+      <strong>Tab phrase completion</strong><br/>
+      <sub>Predicts word endings and next words in Russian and English (<code>доброе → утро</code>, <code>на самом → деле</code>).</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/demo-guard.gif" alt="Enter Guard secret leak protection" width="100%" /><br/>
+      <strong>Enter Guard (local leak shield)</strong><br/>
+      <sub>Holds <code>Enter</code> when a line contains an API key, password, PIN, card number, or harsh tone.</sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
-  <img src="assets/demo-typo.gif" alt="TOLK highlights each keystroke. Pressing Space corrects заврта to завтра (tomorrow)." width="100%" />
+  <img src="assets/demo-layout.gif" alt="Bonus: layout switching without Backspace" width="66%" /><br/>
+  <strong>Bonus: layout switch without Backspace</strong><br/>
+  <sub><code>Ghbdtn</code> → <code>Привет</code> on Space while keeping <code>git push</code>, URLs, and code untouched — no separate Punto Switcher needed.</sub>
 </p>
-
-Type `Увидимся заврта` and press **Space**. TOLK swaps the two letters to give you `Увидимся завтра` (“See you tomorrow”). Press **Backspace** once to undo the correction.
 
 <details>
-<summary><b>Context · пять минут or одну минуту</b></summary>
-
-The typo `минту` has two plausible corrections. The numeral before it determines which form of “minute” fits.
-
-<p align="center">
-  <img src="assets/demo-context.gif" alt="The same typo becomes минут after пять and минуту after одну." width="100%" />
-</p>
+<summary><b>How the model chooses between «минут» and «минуту»</b></summary>
 
 <p align="center">
   <img src="assets/card-mintu-en.png" alt="Two sentences with the same typo and their context-dependent corrections." width="100%" />
 </p>
 
 [Explore the model](https://huggingface.co/spaces/Pulse114/tolk#inside) to see how RuCore evaluates letters and RuPhrase uses surrounding words.
-
-</details>
-
-<details>
-<summary><b>Suggestions · press Tab to complete a phrase</b></summary>
-
-After `Доброе` (“Good”), TOLK suggests `утро` (“morning”). Press **Tab** to accept or keep typing your own text.
-
-<p align="center">
-  <img src="assets/demo-tab.gif" alt="Pressing Tab accepts the suggested word утро." width="100%" />
-</p>
-
-</details>
-
-<details>
-<summary><b>Bonus: keyboard layout · Ghbdtn → Привет</b></summary>
-
-If you start typing Russian in the English layout, press Space — TOLK converts the word and switches the layout automatically, so you don't need a separate Punto Switcher.
-
-<p align="center">
-  <img src="assets/demo-layout.gif" alt="The same six keys switch from GHBDTN to ПРИВЕТ (hello)." width="100%" />
-</p>
-
-</details>
-
-<details>
-<summary><b>Enter Guard · catch a PIN before sending</b></summary>
-
-When Enter Guard is on and detects a PIN in a message, it holds **Enter**. The digits are masked in this illustration.
-
-<p align="center">
-  <img src="assets/demo-guard.gif" alt="Enter turns orange when Enter Guard holds a message containing a PIN." width="100%" />
-</p>
 
 </details>
 

@@ -25,61 +25,49 @@
 </p>
 
 <a id="как-это-работает"></a>
-## Что происходит на пробеле
+## Как это работает на деле
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-typo.gif" alt="Нейро-исправление опечаток за 0,84 мс" width="100%" /><br/>
+      <strong>Опечатки за 0,84 мс на CPU</strong><br/>
+      <sub><code>Спсаибо</code> → <code>Спасибо</code>, склейки и сдвиги пробела с учётом геометрии клавиш. Откат — один <code>Backspace</code>.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-context.gif" alt="Контекстная морфология и грамматика" width="100%" /><br/>
+      <strong>Понимает контекст, а не словарь</strong><br/>
+      <sub><code>пять минту</code> → <code>минут</code>, <code>одну минту</code> → <code>минуту</code>. Различает <code>-тся/-ться</code> и <code>всё/все</code>.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-tab.gif" alt="Дополнение фраз по Tab" width="100%" /><br/>
+      <strong>Дополнение фраз по Tab</strong><br/>
+      <sub>Дописывает окончания и следующие слова на русском и английском (<code>доброе → утро</code>, <code>на самом → деле</code>).</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-guard.gif" alt="Enter Guard защита от утечки секретов" width="100%" /><br/>
+      <strong>Enter Guard (локальный анти-слив)</strong><br/>
+      <sub>Удерживает <code>Enter</code>, если в строке API-ключ, пароль, PIN-код, карта или резкий тон.</sub>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
-  <img src="docs/assets/demo-typo.gif" alt="При наборе «Увидимся заврта» подсвечиваются клавиши. Пробел исправляет «заврта» на «завтра»." width="100%" />
+  <img src="docs/assets/demo-layout.gif" alt="Бонус: переключение раскладки без Backspace" width="66%" /><br/>
+  <strong>Бонус: смена раскладки без Backspace</strong><br/>
+  <sub><code>Ghbdtn</code> → <code>Привет</code> одним пробелом, не ломая <code>git push</code>, URL и код — отдельный Punto Switcher больше не нужен.</sub>
 </p>
-
-Наберите `Увидимся заврта` и нажмите **пробел**. TOLK поменяет две буквы местами. Вернуть исходный вариант можно одним нажатием **Backspace**.
 
 <details>
-<summary><b>Контекст · пять минут или одну минуту</b></summary>
-
-Одна и та же опечатка `минту` исправляется по-разному. Модель учитывает слово перед ней.
-
-<p align="center">
-  <img src="docs/assets/demo-context.gif" alt="«Через пять минту» меняется на «Через пять минут», а «Через одну минту» — на «Через одну минуту»." width="100%" />
-</p>
+<summary><b>Как нейросеть выбирает между «минут» и «минуту»? (схема)</b></summary>
 
 <p align="center">
   <img src="docs/assets/card-mintu.png" alt="Контекст, опечатка и результат в двух фразах со словом «минту»." width="100%" />
 </p>
 
 В [интерактивной демонстрации](https://huggingface.co/spaces/Pulse114/tolk#inside) можно посмотреть, как RuCore оценивает буквы, а RuPhrase учитывает соседние слова.
-
-</details>
-
-<details>
-<summary><b>Подсказки · принять продолжение по Tab</b></summary>
-
-После `Доброе` TOLK предлагает `утро`. Нажмите **Tab**, чтобы принять подсказку, или продолжайте печатать свой вариант.
-
-<p align="center">
-  <img src="docs/assets/demo-tab.gif" alt="Серое слово «утро» добавляется к «Доброе» при нажатии Tab." width="100%" />
-</p>
-
-</details>
-
-<details>
-<summary><b>Бонус: смена раскладки · Ghbdtn → Привет</b></summary>
-
-Если начали писать по-русски в английской раскладке, нажмите пробел — TOLK переключит раскладку и переведёт слово, так что отдельный Punto Switcher больше не нужен.
-
-<p align="center">
-  <img src="docs/assets/demo-layout.gif" alt="Шесть клавиш меняют английские буквы GHBDTN на русские ПРИВЕТ." width="100%" />
-</p>
-
-</details>
-
-<details>
-<summary><b>Enter Guard · защита от случайной отправки</b></summary>
-
-Если защита включена и TOLK распознаёт в сообщении PIN-код, он задерживает нажатие **Enter**. Цифры в демонстрации скрыты.
-
-<p align="center">
-  <img src="docs/assets/demo-guard.gif" alt="Клавиша Enter становится оранжевой. Enter Guard задерживает отправку сообщения с PIN-кодом." width="100%" />
-</p>
 
 </details>
 
