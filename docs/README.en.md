@@ -1,97 +1,83 @@
 <p align="center">
-  <a href="https://huggingface.co/spaces/Pulse114/tolk">
-    <img src="marketing/social-preview-1280x640.png" alt="TOLK — Local RU+EN Neural Keyboard in Rust AVX2 and WebAssembly" width="100%" />
-  </a>
-</p>
-
-<h1 align="center">TOLK.</h1>
-
-<p align="center">
-  <strong>100% local Russian + English neural keyboard for Windows and the browser.</strong><br/>
-  Fixes typos, layout, and contextual grammar in <b>0.84 ms</b> on CPU — fully offline, <b>0 bytes sent to network</b>.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cover-en-dark.png" />
+    <img src="assets/cover-en.png" alt="TOLK corrects typos as you type. Thnaks becomes Thanks." width="100%" />
+  </picture>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oxyg1/tolk/releases/latest">
-    <img src="https://img.shields.io/badge/Download_Windows-v1.3.2-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" />
-  </a>
-  <a href="https://huggingface.co/spaces/Pulse114/tolk">
-    <img src="https://img.shields.io/badge/Live_Demo-Browser_WASM-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Live Browser Demo" />
-  </a>
-  <a href="../.github/SECURITY.md">
-    <img src="https://img.shields.io/badge/Privacy-0_Bytes_Sent-171816?style=for-the-badge" alt="0 Bytes Sent" />
-  </a>
-  <a href="../LICENSE">
-    <img src="https://img.shields.io/badge/License-AGPLv3-2D312F?style=for-the-badge" alt="GNU AGPLv3 License" />
-  </a>
+  <a href="https://github.com/Oxyg1/tolk/releases/latest"><b>Get TOLK for Windows</b></a> &nbsp; · &nbsp;
+  <a href="https://huggingface.co/spaces/Pulse114/tolk"><b>Demo</b></a> &nbsp; · &nbsp;
+  <a href="../README.md">Русский</a>
 </p>
 
+**TOLK** corrects typos and switches keyboard layouts as you type in Russian and English. It runs locally on your computer while you write messages, emails or documents.
+
 <p align="center">
-  <a href="../README.md">🇷🇺 Русский</a> &nbsp;·&nbsp; <b>English</b>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="#see-it-in-action">Demo</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#privacy">0 Bytes Sent</a> ·
   <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#privacy">Pearl</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
-  <a href="#architecture">Architecture</a>
+  <a href="#architecture">Models</a>
 </p>
-
-<br/>
-
-> [!TIP]
-> **Try it right now with zero install** — all 4 custom INT8 models run inside your browser tab via Rust WebAssembly (`0` external requests):
-> **[huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)**
-
----
 
 <a id="see-it-in-action"></a>
-## See It in Action
-
-No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Telegram, browsers, email, IDEs, Word) with your **regular keyboard**.
-
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/demo-layout.gif" alt="Layout switch without Backspace" width="100%" /><br/>
-      <strong>Layout Switch Without Backspace</strong><br/>
-      <sub><code>Ghbdtn</code> → <code>Привет</code> on Space. Zero false switches on <code>git push</code>, URLs, or code.</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/demo-typo.gif" alt="Neural typo repair in 0.84 ms on CPU" width="100%" /><br/>
-      <strong>Neural Typo Repair (0.84 ms CPU)</strong><br/>
-      <sub><code>Спсаибо</code> → <code>Спасибо</code>, merged words, and shifted spaces with physical key geometry.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/demo-context.gif" alt="Context-aware Russian morphology" width="100%" /><br/>
-      <strong>Understands Context, Not Just a Dictionary</strong><br/>
-      <sub><code>пять минту</code> → <code>минут</code>, <code>одну минту</code> → <code>минуту</code>. Handles <code>-тся/-ться</code> and <code>всё/все</code>.</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/demo-guard.gif" alt="Enter Guard blocking API keys" width="100%" /><br/>
-      <strong>Enter Guard (Local DLP)</strong><br/>
-      <sub>Holds <code>Enter</code> when a line contains API keys, passwords, cards, or harsh tone.</sub>
-    </td>
-  </tr>
-</table>
+## Autocorrect on Space
 
 <p align="center">
-  <img src="assets/demo-tab.gif" alt="Tab phrase completion" width="70%" /><br/>
-  <strong>Tab Phrase Completion</strong><br/>
-  <sub>Completes word endings and 2–3 words ahead in Russian and English (<code>доброе → утро</code>, <code>see you tomor → row</code>).</sub>
+  <img src="assets/demo-typo.gif" alt="TOLK highlights each keystroke. Pressing Space corrects заврта to завтра (tomorrow)." width="100%" />
 </p>
 
+Type `Увидимся заврта` and press **Space**. TOLK swaps the two letters to give you `Увидимся завтра` (“See you tomorrow”). Press **Backspace** once to undo the correction.
+
 <details>
-  <summary><b>How the neural network chooses between «минут» and «минуту»</b></summary>
-  <br/>
-  <p align="center">
-    <img src="assets/card-mintu.png" alt="Candidate scoring for МИНТУ: минут vs минуту" width="84%" />
-  </p>
-  <p align="center">
-    <sub>Character-level <b>RuCore v3</b> scores each letter while 6-layer contextual <b>RuPhrase v3</b> weighs attention across the phrase. Inspect all 6 layers and 4 attention heads interactively in the <a href="https://huggingface.co/spaces/Pulse114/tolk#inside">browser lab</a>.</sub>
-  </p>
+<summary><b>Keyboard layout · Ghbdtn → Привет</b></summary>
+
+If you type Russian with the English layout active, press Space. TOLK converts the word and switches the layout.
+
+<p align="center">
+  <img src="assets/demo-layout.gif" alt="The same six keys switch from GHBDTN to ПРИВЕТ (hello)." width="100%" />
+</p>
+
+</details>
+
+<details>
+<summary><b>Context · пять минут or одну минуту</b></summary>
+
+The typo `минту` has two plausible corrections. The numeral before it determines which form of “minute” fits.
+
+<p align="center">
+  <img src="assets/demo-context.gif" alt="The same typo becomes минут after пять and минуту after одну." width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/card-mintu-en.png" alt="Two sentences with the same typo and their context-dependent corrections." width="100%" />
+</p>
+
+[Explore the model](https://huggingface.co/spaces/Pulse114/tolk#inside) to see how RuCore evaluates letters and RuPhrase uses surrounding words.
+
+</details>
+
+<details>
+<summary><b>Suggestions · press Tab to complete a phrase</b></summary>
+
+After `Доброе` (“Good”), TOLK suggests `утро` (“morning”). Press **Tab** to accept or keep typing your own text.
+
+<p align="center">
+  <img src="assets/demo-tab.gif" alt="Pressing Tab accepts the suggested word утро." width="100%" />
+</p>
+
+</details>
+
+<details>
+<summary><b>Enter Guard · catch a PIN before sending</b></summary>
+
+When Enter Guard is on and detects a PIN in a message, it holds **Enter**. The digits are masked in this illustration.
+
+<p align="center">
+  <img src="assets/demo-guard.gif" alt="Enter turns orange when Enter Guard holds a message containing a PIN." width="100%" />
+</p>
+
 </details>
 
 ---
@@ -103,7 +89,7 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
   <tr>
     <td width="50%" valign="top">
       <strong>Neural Typo &amp; Space-Shift Repair</strong><br/>
-      Fixes 1–2 edit typos (<code>препятвсия → препятствия</code>), merged words (<code>какдела → как дела</code>), shifted spaces (<code>он не знае тгде → он не знает где</code>), and Russian grammar (<code>-тся/-ться</code>, <code>всё/все</code>, <code>одеть/надеть</code>). One <code>Backspace</code> reverts and teaches your local dictionary.
+      Fixes 1–2 edit typos (<code>препятвсия → препятствия</code>), merged words (<code>какдела → как дела</code>), shifted spaces (<code>он не знае тгде → он не знает где</code>), Russian grammar (<code>-тся/-ться</code>, <code>всё/все</code>, <code>одеть/надеть</code>), and Russian <b>Typograph</b> (<code>"" → «»</code> and <code>-- → —</code>). One <code>Backspace</code> reverts.
     </td>
     <td width="50%" valign="top">
       <strong>Open-Source Punto Switcher Replacement</strong><br/>
@@ -122,7 +108,7 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>Works in Every Windows App</strong><br/>
+      <strong>Windows and Browser Support</strong><br/>
       Uses your regular desktop or laptop keyboard. Also includes an offline <b>Chrome / Edge / Brave</b> MV3 extension (<code>5.05 MB</code>, zero network permissions).
     </td>
     <td width="50%" valign="top">
@@ -137,6 +123,18 @@ No cloud APIs, no lag, no subscriptions. TOLK runs across every Windows app (Tel
 <a id="privacy"></a>
 ## Local processing and Pearl
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pearl-dark.png" />
+    <img src="assets/pearl-light.png" alt="The TOLK Pearl window with a typing preview, automatic correction, layout switching and Tab suggestions." width="100%" />
+  </picture>
+</p>
+
+<p align="center">
+  <a href="assets/pearl-light.png">Light theme</a> ·
+  <a href="assets/pearl-dark.png">Dark theme</a>
+</p>
+
 Launch `Tolk.exe`. The Pearl shell uses Rust and WebView2. Without WebView2 the classic settings window remains available. Keep `TolkRuntime.exe` and `_internal` alongside the launcher. Closing the window keeps the keyboard running in the system tray.
 
 Inference stays on the device. Checking for updates contacts GitHub. Automatic checks are disabled by default. See [SECURITY.md](../.github/SECURITY.md).
@@ -148,7 +146,7 @@ Inference stays on the device. Checking for updates contacts GitHub. Automatic c
 
 | Option | Download | Best For |
 |---|---|---|
-| **1-Click Installer** *(Recommended)* | [**`Tolk-Setup-v1.3.2-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Installs to `%LOCALAPPDATA%\Tolk`, no admin needed |
+| **1-Click Installer** *(Recommended)* | [**`Tolk-Setup-v1.3.3-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Installs to `%LOCALAPPDATA%\Tolk`, no admin needed |
 | **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Unzip and run `Tolk.exe` without installing |
 | **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Offline MV3 extension (`5.05 MB`, see [`browser-extension/README.md`](../browser-extension/README.md)) |
 | **Tolk Pro v5 Pack** *(Optional)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE model (`16.4 MB`, `0% <UNK>`) — 1-click install right inside the app (`Install Pro`) |

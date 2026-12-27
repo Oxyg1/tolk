@@ -9,10 +9,11 @@ const options={
  multiWord:['Пропущенные пробелы','Разделять слова, набранные слитно','space'],
  grammar:['Грамматика','Учитывать соседние слова при исправлении','letter-case'],
  eyo:['Буква «ё»','Различать «все» и «всё» по контексту','book-2'],
+ typograph:['Типограф («» и —)','В русской раскладке заменять "" на «» и -- на длинное тире —','typography'],
  guard:['Защита при отправке','Предупреждать при вводе пароля или PIN и нажатии Enter','shield-check'],
  rgb:['Подсветка букв','Выделять самые вероятные продолжения слова','bulb'],
 };
-const defaults={compact:false,motion:true,opacity:80,remember:false,theme:'light',autofix:true,layout:true,multiWord:true,hints:true,eyo:true,grammar:true,guard:true,delay:350,words:[],rgb:true,count:3};
+const defaults={compact:false,motion:true,opacity:80,remember:false,theme:'light',autofix:true,layout:true,multiWord:true,hints:true,eyo:true,grammar:true,typograph:true,guard:true,delay:350,words:[],rgb:true,count:3};
 let state={...defaults,words:[]},canSave=true;
 Object.assign(options,extraOpts,desktopOpts);
 let page='home',active=true,undo=null,exampleIndex=0,custom=false,showHint=0,fixes=0,completion='',lastResult=null;

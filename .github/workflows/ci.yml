@@ -39,7 +39,7 @@ jobs:
         run: cargo build --release --lib
       - name: Run Python syntax & security regex check
         run: |
-          python -m py_compile src/app.py src/settings_ui.py src/stats_card.py src/ru_engine_native.py src/layout_switcher.py src/rgb_engine.py src/rgb_keyboard_ui.py src/ajazz_ak980.py src/hud.py src/updater.py
+          python -m py_compile src/app.py src/settings_ui.py src/stats_card.py src/ru_engine_native.py src/layout_switcher.py src/rgb_engine.py src/rgb_keyboard_ui.py src/ajazz_ak980.py src/hud.py src/updater.py src/typograph.py
       - name: Test Pearl desktop shell
         shell: pwsh
         run: |

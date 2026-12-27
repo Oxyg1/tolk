@@ -147,6 +147,29 @@ class PearlTests(unittest.TestCase):
             untrusted._run()
             self.assertEqual(untrusted.snapshot()['state'], 'error')
 
+    def test_typograph(self):
+        from typograph import can_replace_dash, smart_quote
+        b = self.bridge
+        # Smart quotes + em-dash together with neural typo fix
+        self.assertEqual(b.inspect('"Првиет" -- сказал он.')['text'], '«Привет» — сказал он.')
+        # Double quotes in a row -> «»
+        self.assertEqual(b.inspect('""')['text'], '«»')
+        # Pure English / CLI code stays completely untouched
+        self.assertEqual(b.inspect('git commit --amend -m "fix"')['text'], 'git commit --amend -m "fix"')
+        # Triple hyphen stays untouched
+        self.assertEqual(b.inspect('привет --- мир')['text'], 'привет --- мир')
+        # Toggle off disables typograph cleanly
+        b.handle(dict(op='set', key='typograph', value=False))
+        self.assertEqual(b.inspect('"Привет" -- тест')['text'], '"Привет" -- тест')
+        b.handle(dict(op='set', key='typograph', value=True))
+        # Direct runtime helpers
+        self.assertEqual(smart_quote(''), '«')
+        self.assertEqual(smart_quote('«'), '»')
+        self.assertEqual(smart_quote('а'), '»')
+        self.assertTrue(can_replace_dash('привет -'))
+        self.assertFalse(can_replace_dash('привет --'))
+        self.assertFalse(can_replace_dash('flag-'))
+
 
 if __name__=='__main__':
     unittest.main()

@@ -4,7 +4,7 @@ const extraOpts={
  motion:['Плавные переходы','Анимация экранов, кнопок и клавиш','switch-horizontal']
 };
 let waitTab,changing=0,testPhrase=0,hintDraft='Доброе ',rgbDraft='Приве',boardLang=1,fixDraft=null;
-const pairs=['Првиет, как дела?','Я приду заврта.','Ghbdtn!','Какдела?','Надо одеть куртку.','Теперь все хорошо.'],phrases=['Доброе ','С днём ','На самом ','спаси'];
+const pairs=['Првиет, как дела?','Я приду заврта.','Ghbdtn!','Какдела?','"Првиет" -- сказал он.','Надо одеть куртку.','Теперь все хорошо.'],phrases=['Доброе ','С днём ','На самом ','спаси'];
 const night=()=>Number(root.dataset.theme==='dark');
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 function refreshArt(){

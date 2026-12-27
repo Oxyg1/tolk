@@ -19,6 +19,7 @@ from rgb_engine import OpenRGBController
 from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, is_ru_char
 from settings_ui import SettingsWindow
 from pearl_bridge import PearlBridge, CHILD, SELF_TEST, smoke_test
+from typograph import can_replace_dash, smart_quote
 from updater import APP_VERSION, AUTO_CHECK_INTERVAL_SEC, ProModelInstaller, ReleaseUpdater
 from win_input import (
     EDIT_NAV_VKS,
@@ -39,6 +40,7 @@ from win_input import (
     get_foreground_hwnd,
     get_window_title,
     is_down,
+    is_russian_layout,
     send_backspaces,
     send_chord,
     send_text,
@@ -92,6 +94,7 @@ DEFAULT_CONFIG = {
     'pro_model': True,
     'eyo_fikator': True,
     'grammar_fix': True,
+    'typograph': True,
     'layout_switch': True,
     'guard': True,
     'tone_guard': True,
@@ -258,6 +261,7 @@ class MakesSenseApp:
         self._lang = 'en'
         self._raw_token = ''
         self._last_fix = None
+        self._last_typograph = None
         self._dirty_word = False
         self._ctx_gen = 0
         self._pending_timers: list[threading.Timer] = []
@@ -425,6 +429,7 @@ class MakesSenseApp:
         self._pause_checked = True
         self._raw_token = ''
         self._last_fix = None
+        self._last_typograph = None
         self._dirty_word = dirty_word
         self.en.reset()
         self.ru.reset()
@@ -540,6 +545,13 @@ class MakesSenseApp:
             return False
 
         if vk == VK_BACK:
+            # Revert smart typograph («» / —) on immediate Backspace
+            if self._last_typograph and not self._raw_token and (time.monotonic() - self._last_typograph[0]) < 5.0:
+                _, old_s, new_s = self._last_typograph
+                self._last_typograph = None
+                self._schedule(0.006, self._revert_typograph, old_s, new_s)
+                return True
+            self._last_typograph = None
             # Revert ONLY if Backspace is pressed right after the fix (no new chars typed!)
             if self._last_fix and not self._raw_token and (time.monotonic() - self._last_fix[0]) < 5.0:
                 _, old_w, new_w, lang, is_layout, delim = self._last_fix
@@ -589,7 +601,44 @@ class MakesSenseApp:
 
         # Any new character typed immediately cancels the pending Backspace-undo of the previous fix!
         self._last_fix = None
+        self._last_typograph = None
         self._commit_pending_learn()
+
+        # Russian smart typograph: "" -> «» and -- -> — (only when active window layout is Russian)
+        ru_layout_now = is_russian_layout() if ch in ('"', '-') else False
+        if ru_layout_now and self.cfg.get('typograph', True) and self.cfg.get('ru_enabled', True):
+            if ch == '"':
+                if self._lang != 'ru':
+                    self._lang = 'ru'
+                prev_ch = self.ru.line[-1] if self.ru.line else ''
+                q = smart_quote(prev_ch)
+                self.ru.line = (self.ru.line + q)[-128:]
+                self._raw_token = ''
+                self._dirty_word = False
+                self._offering = False
+                self._holding = False
+                self._last_type_ts = time.monotonic()
+                self._pause_checked = True
+                self._last_typograph = (time.monotonic(), '"', q)
+                self.hud.hide()
+                self._schedule(0.004, self._apply_typograph, 0, q)
+                return True
+            if ch == '-' and can_replace_dash(self.ru.line):
+                self._lang = 'ru'
+                self.ru.line = (self.ru.line[:-1] + '—')[-128:]
+                self._raw_token = ''
+                self._dirty_word = False
+                self._offering = False
+                self._holding = False
+                self._last_type_ts = time.monotonic()
+                self._pause_checked = True
+                self._last_typograph = (time.monotonic(), '--', '—')
+                self.hud.hide()
+                self._schedule(0.004, self._apply_typograph, 1, '—')
+                return True
+            if ch == '-' and self._lang != 'ru':
+                self._lang = 'ru'
+                self.ru.reset()
 
         is_delim = ch in (' ', ',', '.', '!', '?', ';', ':')
         if self._dirty_word:
@@ -772,6 +821,17 @@ class MakesSenseApp:
         send_text(new_word + ' ')
         switch_window_layout(target_lang)
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Раскладка → {target_lang.upper()} | Backspace — отменить', ttl_ms=2600)
+
+    def _apply_typograph(self, backspaces: int, text: str) -> None:
+        if backspaces > 0:
+            send_backspaces(backspaces)
+        send_text(text)
+
+    def _revert_typograph(self, old_s: str, new_s: str) -> None:
+        if self.ru.line.endswith(new_s):
+            self.ru.line = (self.ru.line[:-len(new_s)] + old_s)[-128:]
+        send_backspaces(len(new_s))
+        send_text(old_s)
 
     def _revert_fix(self, old_word: str, new_word: str, is_layout: bool = False, learned: bool = False, delim: str = ' ') -> None:
         self._bump_stat('switched' if is_layout else 'fixed', -1)

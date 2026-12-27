@@ -26,7 +26,7 @@ function fixPage(){
  <div class="pane result"><div class="paneLabel"><span>После TOLK</span>${btn('copyFix','copy','Скопировать результат')}</div>
  <output id="after" for="before"></output></div></div>
  <div class="studyFoot">${cycle()}<span role="status" id="pairInfo"></span></div></div>
- ${heading('При наборе')}<div class="stack">${['autofix','layout','multiWord','grammar','eyo'].map(row).join('')}</div>
+ ${heading('При наборе')}<div class="stack">${['autofix','layout','multiWord','grammar','eyo','typograph'].map(row).join('')}</div>
  ${heading('При отправке')}${row('guard')}${row('tone')}${row('appGuard')}${rangeRow('hold','Второй Enter',1,8,.5,' с')}${heading('Языки')}${row('ru')}${row('en')}`);
  const t=$('before');
  t.value=fixDraft??pairs[changing];

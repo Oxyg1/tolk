@@ -114,6 +114,13 @@ def get_window_title(hwnd: int) -> str:
     return buf.value[:n] if n > 0 else ''
 
 
+def is_russian_layout() -> bool:
+    hwnd = user32.GetForegroundWindow()
+    tid = user32.GetWindowThreadProcessId(hwnd, None) if hwnd else 0
+    hkl = user32.GetKeyboardLayout(tid)
+    return (int(hkl or 0) & 0xFFFF) == 0x0419
+
+
 def vk_to_char(vk: int, scan: int) -> str:
     hwnd = user32.GetForegroundWindow()
     tid = user32.GetWindowThreadProcessId(hwnd, None) if hwnd else 0

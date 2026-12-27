@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "tolk_setup"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "winresource",
  "zip",

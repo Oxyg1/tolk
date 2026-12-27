@@ -14,12 +14,13 @@ from types import SimpleNamespace
 from layout_switcher import LayoutSwitcher
 from ru_engine_native import NativeEnglishEngine, NativeRussianEngine, SECRET_RE, _norm, is_living_ru_word
 from stats_card import estimate_saved, format_saved_time, render_stats_card
+from typograph import should_preview_typograph, transform_gap
 
 CHILD = '--pearl-child' in sys.argv and bool(os.environ.get('TOLK_PARENT'))
 SELF_TEST = CHILD and '--self-test' in sys.argv
 KEYS = dict(theme='pearl_theme', motion='pearl_motion', compact='pearl_compact',
             count='rgb_count', autofix='autofix', hints='autocomplete', layout='layout_switch',
-            grammar='grammar_fix', eyo='eyo_fikator', multiWord='multi_word', remember='remember_reverts',
+            grammar='grammar_fix', eyo='eyo_fikator', typograph='typograph', multiWord='multi_word', remember='remember_reverts',
             guard='guard', rgb='rgb_enabled', opacity='hud_alpha', delay='pause_ms',
             enabled='enabled', memory='personal_memory', appGuard='app_guard', tone='tone_guard',
             pro='pro_model', ru='ru_enabled', en='en_enabled', hud='hud', position='hud_position',
@@ -181,10 +182,23 @@ class PearlBridge:
         result, edits, prev, end = '', [], None, 0
         memo = {}
         last = self._last.get(ignore,{})
+        use_typo = bool(a.cfg['enabled'] and a.cfg.get('ru_enabled', True) and a.cfg.get('typograph', True) and should_preview_typograph(source))
+        def push_gap(gap_start, gap_end):
+            nonlocal result
+            gap = source[gap_start:gap_end]
+            if not gap:
+                return
+            if use_typo and ('"' in gap or '--' in gap):
+                nxt = source[gap_end:gap_end+1]
+                new_gap, g_edits = transform_gap(gap, gap_start, len(result), result[-1] if result else '', nxt)
+                edits.extend(g_edits)
+                result += new_gap
+            else:
+                result += gap
         if a.cfg['enabled']:
             for m in TOKENS.finditer(source):
                 raw = m[0]
-                result += source[end:m.start()]
+                push_gap(end, m.start())
                 end = m.end()
                 if (not re.fullmatch('[a-z]+|[а-яё]+',raw,re.I) or len(raw)>48 or
                     (not ignore and _norm(raw) in words) or raw.lower()=='tolk' or
@@ -215,7 +229,7 @@ class PearlBridge:
                     edits.append(prev)
                 result += word
         self._last[ignore] = memo
-        result += source[end:]
+        push_gap(end, len(source))
         # WebView selection indexes are UTF-16 code units.
         for e in edits:
             e['start'] = len(source[:e['start']].encode('utf-16-le'))//2

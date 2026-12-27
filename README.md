@@ -1,97 +1,83 @@
 <p align="center">
-  <a href="https://huggingface.co/spaces/Pulse114/tolk">
-    <img src="docs/marketing/social-preview-1280x640.png" alt="TOLK — Локальная русско-английская нейроклавиатура на Rust AVX2 и WebAssembly" width="100%" />
-  </a>
-</p>
-
-<h1 align="center">TOLK.</h1>
-
-<p align="center">
-  <strong>Локальная русско-английская нейроклавиатура для Windows и браузера.</strong><br/>
-  Исправляет опечатки, раскладку и грамматику на лету за <b>0,84 мс</b> — полностью оффлайн, <b>0 Б в сеть</b>.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-ru-dark.png" />
+    <img src="docs/assets/cover-ru.png" alt="TOLK исправляет опечатки при наборе. «Спсаибо» превращается в «Спасибо»." width="100%" />
+  </picture>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Oxyg1/tolk/releases/latest">
-    <img src="https://img.shields.io/badge/Скачать_для_Windows-v1.3.2-FF582B?style=for-the-badge&logo=windows11&logoColor=white" alt="Скачать для Windows" />
-  </a>
-  <a href="https://huggingface.co/spaces/Pulse114/tolk">
-    <img src="https://img.shields.io/badge/Живое_демо-в_браузере-007950?style=for-the-badge&logo=webassembly&logoColor=white" alt="Живое демо в браузере" />
-  </a>
-  <a href=".github/SECURITY.md">
-    <img src="https://img.shields.io/badge/Приватность-0_Б_в_сеть-171816?style=for-the-badge" alt="0 байт в сеть" />
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/Лицензия-AGPLv3-2D312F?style=for-the-badge" alt="GNU AGPLv3 License" />
-  </a>
+  <a href="https://github.com/Oxyg1/tolk/releases/latest"><b>Скачать для Windows</b></a> &nbsp; · &nbsp;
+  <a href="https://huggingface.co/spaces/Pulse114/tolk"><b>Демо</b></a> &nbsp; · &nbsp;
+  <a href="docs/README.en.md">English</a>
 </p>
 
+**TOLK** исправляет опечатки и меняет раскладку в русских и английских текстах. Печатайте как обычно в чате, почте или документе. Нейросеть обрабатывает текст на вашем компьютере.
+
 <p align="center">
-  <b>🇷🇺 Русский</b> &nbsp;·&nbsp; <a href="docs/README.en.md">English</a>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="#как-это-работает">Как работает</a> ·
-  <a href="#возможности">Возможности</a> ·
-  <a href="#приватность">0 Б в сеть</a> ·
   <a href="#установка">Установка</a> ·
-  <a href="#бенчмарки">Бенчмарки</a> ·
-  <a href="#архитектура">Архитектура</a>
+  <a href="#возможности">Функции</a> ·
+  <a href="#приватность">Pearl</a> ·
+  <a href="#бенчмарки">Тесты</a> ·
+  <a href="#архитектура">Модели</a>
 </p>
-
-<br/>
-
-> [!TIP]
-> **Попробуйте прямо сейчас без установки** — все 4 нейросети запускаются в памяти вашей вкладки через Rust WebAssembly (`0` внешних запросов):
-> **[huggingface.co/spaces/Pulse114/tolk](https://huggingface.co/spaces/Pulse114/tolk)**
-
----
 
 <a id="как-это-работает"></a>
-## Как это работает на деле
-
-Никаких облачных API, задержек и подписок. TOLK работает поверх любого приложения Windows (Telegram, браузер, почта, IDE, Word) с вашей **обычной клавиатурой**.
-
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-layout.gif" alt="Переключение раскладки без Backspace" width="100%" /><br/>
-      <strong>Раскладка без Backspace</strong><br/>
-      <sub><code>Ghbdtn</code> → <code>Привет</code> одним нажатием пробела. Не ломает <code>git push</code>, URL и код.</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-typo.gif" alt="Нейро-исправление опечаток за 0,84 мс" width="100%" /><br/>
-      <strong>Опечатки за 0,84 мс на CPU</strong><br/>
-      <sub><code>Спсаибо</code> → <code>Спасибо</code>, склейки и сдвиги пробела с учётом геометрии клавиш.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-context.gif" alt="Контекстная морфология и грамматика" width="100%" /><br/>
-      <strong>Понимает контекст, а не словарь</strong><br/>
-      <sub><code>пять минту</code> → <code>минут</code>, <code>одну минту</code> → <code>минуту</code>. Различает <code>-тся/-ться</code> и <code>всё/все</code>.</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/assets/demo-guard.gif" alt="Enter Guard защита от утечки секретов" width="100%" /><br/>
-      <strong>Enter Guard (локальный анти-слив)</strong><br/>
-      <sub>Удерживает <code>Enter</code>, если в строке API-ключ, пароль, карта или резкий тон.</sub>
-    </td>
-  </tr>
-</table>
+## Что происходит на пробеле
 
 <p align="center">
-  <img src="docs/assets/demo-tab.gif" alt="Дополнение фраз по Tab" width="70%" /><br/>
-  <strong>Дополнение фраз по Tab</strong><br/>
-  <sub>Дописывает окончания и 2–3 слова вперёд на русском и английском (<code>доброе → утро</code>, <code>на самом → деле</code>).</sub>
+  <img src="docs/assets/demo-typo.gif" alt="При наборе «Увидимся заврта» подсвечиваются клавиши. Пробел исправляет «заврта» на «завтра»." width="100%" />
 </p>
 
+Наберите `Увидимся заврта` и нажмите **пробел**. TOLK поменяет две буквы местами. Вернуть исходный вариант можно одним нажатием **Backspace**.
+
 <details>
-  <summary><b>Как нейросеть выбирает между «минут» и «минуту»? (наглядная схема)</b></summary>
-  <br/>
-  <p align="center">
-    <img src="docs/assets/card-mintu.png" alt="Разбор кандидатов МИНТУ: минут vs минуту" width="84%" />
-  </p>
-  <p align="center">
-    <sub>Посимвольный трансформер <b>RuCore v3</b> оценивает каждую букву, а 6-слойный контекстный трансформер <b>RuPhrase v3</b> взвешивает связи между словами во фразе. Полный интерактивный разбор всех 6 слоёв и 4 голов внимания — в <a href="https://huggingface.co/spaces/Pulse114/tolk#inside">лаборатории в браузере</a>.</sub>
-  </p>
+<summary><b>Смена раскладки · Ghbdtn → Привет</b></summary>
+
+Если начали писать по-русски в английской раскладке, нажмите пробел. TOLK заменит слово и переключит раскладку.
+
+<p align="center">
+  <img src="docs/assets/demo-layout.gif" alt="Шесть клавиш меняют английские буквы GHBDTN на русские ПРИВЕТ." width="100%" />
+</p>
+
+</details>
+
+<details>
+<summary><b>Контекст · пять минут или одну минуту</b></summary>
+
+Одна и та же опечатка `минту` исправляется по-разному. Модель учитывает слово перед ней.
+
+<p align="center">
+  <img src="docs/assets/demo-context.gif" alt="«Через пять минту» меняется на «Через пять минут», а «Через одну минту» — на «Через одну минуту»." width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/card-mintu.png" alt="Контекст, опечатка и результат в двух фразах со словом «минту»." width="100%" />
+</p>
+
+В [интерактивной демонстрации](https://huggingface.co/spaces/Pulse114/tolk#inside) можно посмотреть, как RuCore оценивает буквы, а RuPhrase учитывает соседние слова.
+
+</details>
+
+<details>
+<summary><b>Подсказки · принять продолжение по Tab</b></summary>
+
+После `Доброе` TOLK предлагает `утро`. Нажмите **Tab**, чтобы принять подсказку, или продолжайте печатать свой вариант.
+
+<p align="center">
+  <img src="docs/assets/demo-tab.gif" alt="Серое слово «утро» добавляется к «Доброе» при нажатии Tab." width="100%" />
+</p>
+
+</details>
+
+<details>
+<summary><b>Enter Guard · защита от случайной отправки</b></summary>
+
+Если защита включена и TOLK распознаёт в сообщении PIN-код, он задерживает нажатие **Enter**. Цифры в демонстрации скрыты.
+
+<p align="center">
+  <img src="docs/assets/demo-guard.gif" alt="Клавиша Enter становится оранжевой. Enter Guard задерживает отправку сообщения с PIN-кодом." width="100%" />
+</p>
+
 </details>
 
 ---
@@ -103,7 +89,7 @@
   <tr>
     <td width="50%" valign="top">
       <strong>Нейро-автофикс и сдвиги пробела</strong><br/>
-      Исправляет 1–2 ошибки (<code>препятвсия → препятствия</code>), склейки (<code>какдела → как дела</code>), сдвиги пробела (<code>он не знае тгде → он не знает где</code>) и контекст (<code>-тся/-ться</code>, <code>всё/все</code>, <code>одеть/надеть</code>). Один <code>Backspace</code> откатывает правку и обучает личный словарь.
+      Исправляет 1–2 ошибки (<code>препятвсия → препятствия</code>), склейки (<code>какдела → как дела</code>), сдвиги пробела (<code>он не знае тгде → он не знает где</code>), контекст (<code>-тся/-ться</code>, <code>всё/все</code>, <code>одеть/надеть</code>) и <b>Типограф</b> в русской раскладке (<code>"" → «»</code> и <code>-- → —</code>). Один <code>Backspace</code> откатывает правку.
     </td>
     <td width="50%" valign="top">
       <strong>Открытая замена Punto Switcher</strong><br/>
@@ -122,7 +108,7 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>Работает в любом окне Windows</strong><br/>
+      <strong>Для Windows и браузеров</strong><br/>
       Подойдёт обычная клавиатура ПК или ноутбука. Плюс есть оффлайн-расширение для <b>Chrome / Edge / Brave</b> (<code>5,05 МБ</code>, ноль сетевых прав).
     </td>
     <td width="50%" valign="top">
@@ -137,6 +123,18 @@
 <a id="приватность"></a>
 ## Локальная обработка и Pearl
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pearl-dark.png" />
+    <img src="docs/assets/pearl-light.png" alt="Окно TOLK Pearl с пробным набором и быстрыми настройками исправлений, раскладки и подсказок." width="100%" />
+  </picture>
+</p>
+
+<p align="center">
+  <a href="docs/assets/pearl-light.png">Светлая тема</a> ·
+  <a href="docs/assets/pearl-dark.png">Тёмная тема</a>
+</p>
+
 Запустите `Tolk.exe`. Окно Pearl использует Rust и WebView2. Если WebView2 недоступен, Tolk откроет классическое окно. Оставьте `TolkRuntime.exe` и папку `_internal` рядом с программой. После закрытия окна клавиатура продолжит работу в трее.
 
 Обработка текста происходит на устройстве. Проверка обновлений обращается к GitHub. Автоматическая проверка выключена по умолчанию. Подробности в [SECURITY.md](.github/SECURITY.md).
@@ -148,7 +146,7 @@
 
 | Вариант | Что скачать | Кому подойдёт |
 |---|---|---|
-| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.3.2-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Установка в `%LOCALAPPDATA%\Tolk` без прав администратора |
+| **Установщик в 1 клик** *(рекомендуется)* | [**`Tolk-Setup-v1.3.3-x64.exe`**](https://github.com/Oxyg1/tolk/releases/latest) | Установка в `%LOCALAPPDATA%\Tolk` без прав администратора |
 | **Portable ZIP** | [**`Tolk-Windows-x64-Portable.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Распаковать и запустить `Tolk.exe` без установки |
 | **Chrome / Edge / Brave** | [**`Tolk-Chrome-Extension.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | Оффлайн MV3-расширение (`5,05 МБ`, см. [`browser-extension/README.md`](browser-extension/README.md)) |
 | **Пакет Tolk Pro v5** *(опционально)* | [**`Tolk-Pro-Model-v5.zip`**](https://github.com/Oxyg1/tolk/releases/latest) | 24K-BPE модель (`16,4 МБ`, `0% <UNK>`) — ставится в 1 клик прямо в приложении (кнопка `Установить Pro`) |
