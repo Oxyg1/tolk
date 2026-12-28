@@ -7,10 +7,19 @@ import re
 from pathlib import Path
 
 WORD_RE = re.compile(r'^[а-яё]{2,24}$')
+SMASH_RE = re.compile(r'(.)\1\1\1')
 
 
 def _norm(w: str) -> str:
     return w.lower().replace('ё', 'е')
+
+
+def _is_garbage(nw: str) -> bool:
+    if SMASH_RE.search(nw):
+        return True
+    if len(nw) >= 6 and len(set(nw)) <= 3:
+        return True
+    return False
 
 
 class PersonalMemory:
@@ -57,12 +66,12 @@ class PersonalMemory:
 
     def observe(self, prev_word: str, word: str, fixed: bool = False) -> None:
         nw = _norm(word.strip())
-        if not nw or not WORD_RE.match(nw):
+        if not nw or not WORD_RE.match(nw) or _is_garbage(nw):
             return
         # Only learn words that weren't just auto-fixed, or track final accepted words
         self.words[nw] = self.words.get(nw, 0) + 1
         np = _norm(prev_word.strip()) if prev_word else ''
-        if np and WORD_RE.match(np):
+        if np and WORD_RE.match(np) and not _is_garbage(np):
             inner = self.bigrams.setdefault(np, {})
             inner[nw] = inner.get(nw, 0) + 1
         self._dirty += 1

@@ -1364,6 +1364,8 @@ impl RuEngine {
             "какойто" => "какой-то", "какаято" => "какая-то", "какоето" => "какое-то", "какието" => "какие-то",
             "помоему" => "по-моему", "потвоему" => "по-твоему", "посвоему" => "по-своему",
             "всетаки" => if self.eyo_enabled { "всё-таки" } else { "все-таки" },
+            "вообщето" | "ввообщето" => "вообще-то",
+            "полюбому" => "по-любому",
             "изза" => "из-за", "изпод" => "из-под", "придти" => "прийти", "вообщем" => "в общем",
             "небыл" => "не был", "небыло" => "не было", "небыла" => "не была", "небыли" => "не были",
             "нехочу" => "не хочу", "немог" => "не мог", "незнал" => "не знал", "незнала" => "не знала",
@@ -1469,6 +1471,9 @@ impl RuEngine {
             if let Some(res) = self.check_eyo(prefix_before, &raw_low) { return Some(res); }
             return None;
         }
+        if clen == 3 {
+            return self.fix_short_3(prefix_before, &low);
+        }
         let mut ranked = self.rank_typos(prefix_before, &low);
         if self.is_productive_diminutive(&low) {
             if let Some(best) = ranked.first() {
@@ -1508,6 +1513,110 @@ impl RuEngine {
             }
         }
         chosen
+    }
+
+    fn fix_short_3(&mut self, prefix_before: &str, low: &str) -> Option<(String, i32)> {
+        let chars: Vec<char> = low.chars().collect();
+        if chars.len() != 3 || (chars[0] == chars[1] && chars[1] == chars[2]) || !chars.iter().any(|c| "аеёиоуыэюя".contains(*c)) {
+            return None;
+        }
+        if matches!(
+            low,
+            "тгк" | "гта" | "нфт" | "бнб" | "вау" | "эпл" | "арз" | "гоя" | "лол" | "кек"
+            | "бро" | "окк" | "пнг" | "вдс" | "крч" | "хел" | "шот" | "ато" | "биг" | "топ"
+            | "бот" | "соо" | "лса" | "миб" | "мсп" | "врф" | "гкд" | "тгс" | "вки" | "сба"
+            | "офк" | "атм" | "амд" | "ртх" | "гит" | "сдк" | "апи" | "ауф" | "фиг" | "чел"
+        ) {
+            return None;
+        }
+        let mut cands: HashMap<String, (u32, f32)> = HashMap::new();
+        let add = |map: &mut HashMap<String, (u32, f32)>, w: String, fr: u32, bonus: f32| {
+            map.entry(w).and_modify(|e| { if bonus > e.1 { *e = (fr, bonus); } }).or_insert((fr, bonus));
+        };
+        // 1. Adjacent transposition of common 3-letter words (тчо/чот -> что, нме -> мне, дял -> для, атк -> так)
+        for i in 0..2 {
+            if chars[i] != chars[i + 1] {
+                let mut v = chars.clone();
+                v.swap(i, i + 1);
+                let cand: String = v.into_iter().collect();
+                if self.is_valid(&cand) {
+                    let fr = self.raw_freq(&cand);
+                    if fr >= 1_500 { add(&mut cands, cand, fr, 3.5); }
+                }
+            }
+        }
+        // 2. Single keyboard-adjacent substitution (жти -> эти, ьак -> так, лоъ -> лох)
+        for i in 0..3 {
+            if let Some(nbs) = self.adj.get(&chars[i]) {
+                let hard_sign = matches!(chars[i], 'ъ' | 'ь') && (i == 0 || i == 2);
+                let min_fr = if hard_sign { 300 } else { 10_000 };
+                let bonus = if hard_sign { 3.0 } else { 2.4 };
+                for &nb in nbs {
+                    let mut v = chars.clone();
+                    v[i] = nb;
+                    let cand: String = v.into_iter().collect();
+                    if self.is_valid(&cand) {
+                        let fr = self.raw_freq(&cand);
+                        if fr >= min_fr { add(&mut cands, cand, fr, bonus); }
+                    }
+                }
+            }
+        }
+        // 3. Symmetric double adjacent-key shift (еае -> как)
+        if chars[0] == chars[2] {
+            if let Some(nbs) = self.adj.get(&chars[0]) {
+                for &nb in nbs {
+                    let cand: String = [nb, chars[1], nb].into_iter().collect();
+                    if self.is_valid(&cand) {
+                        let fr = self.raw_freq(&cand);
+                        if fr >= 50_000 { add(&mut cands, cand, fr, 2.8); }
+                    }
+                }
+            }
+        }
+        // 4. 1-char omission from ultra-high-frequency 4-letter words (быо -> было)
+        if cands.is_empty() {
+            if let Some(list) = self.del1.get(&fnv64(low)) {
+                for &wid in list {
+                    let cand = &self.words[wid as usize];
+                    if cand.chars().count() == 4 {
+                        let fr = self.raw_freq(cand);
+                        if fr >= 50_000 { add(&mut cands, cand.to_string(), fr, 2.0); }
+                    }
+                }
+            }
+        }
+        if cands.is_empty() { return None; }
+        let mut list: Vec<(String, u32, f32)> = cands.into_iter().map(|(w, (fr, b))| (w, fr, b)).collect();
+        list.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut query = Vec::with_capacity(list.len() + 1);
+        query.push(low.to_string());
+        for (w, _, _) in &list { query.push(w.clone()); }
+        let core_s = self.core_score_candidates(prefix_before, &query);
+        let orig_core = core_s[0];
+        let mut scored: Vec<(String, f32, f32, u32)> = Vec::with_capacity(list.len());
+        let words_only: Vec<String> = list.iter().map(|x| x.0.clone()).collect();
+        let phr_s: Vec<f32> = if !prefix_before.trim().is_empty() {
+            if self.use_pro && self.phrase_pro.is_some() {
+                self.phrase_pro.as_mut().unwrap().score_candidates(prefix_before, &words_only)
+            } else {
+                let (m, unk) = self.phrase_score_words(prefix_before, &words_only);
+                words_only.iter().map(|w| m.get(w).copied().unwrap_or(unk)).collect()
+            }
+        } else {
+            vec![0.0; list.len()]
+        };
+        for (i, (w, fr, bonus)) in list.into_iter().enumerate() {
+            let cs = core_s[i + 1];
+            let tot = cs + 0.35 * phr_s[i] + bonus + 0.35 * (fr as f32).max(1.0).ln();
+            scored.push((w, tot, cs - orig_core, fr));
+        }
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let best = &scored[0];
+        if self.core.is_some() && best.2 < 1.8 { return None; }
+        if scored.len() >= 2 && (best.1 - scored[1].1) < 1.2 { return None; }
+        let conf = (88.0 + (best.2 * 2.5).clamp(0.0, 11.0)).round() as i32;
+        Some((best.0.clone(), conf.min(99)))
     }
 
     fn rank_typos(&mut self, prefix_before: &str, low: &str) -> Vec<crate::rank::Candidate> {
@@ -1576,9 +1685,9 @@ impl RuEngine {
         let d2_min_rfr = |eb: f32| -> u32 {
             if eb >= 0.70 { return 0; }
             if eb >= 0.35 {
-                if clen >= 9 { 0 } else if clen >= 8 { 1 } else if clen >= 7 { 2 } else if clen == 6 { 15 } else { 40 }
+                if clen >= 9 { 8 } else if clen >= 8 { 10 } else if clen >= 7 { 12 } else if clen == 6 { 20 } else { 45 }
             } else {
-                if clen >= 9 { 3 } else if clen >= 7 { 15 } else if clen == 6 { 60 } else { 150 }
+                if clen >= 9 { 10 } else if clen >= 7 { 20 } else if clen == 6 { 60 } else { 150 }
             }
         };
 
@@ -1594,11 +1703,12 @@ impl RuEngine {
 
         pool.retain(|(w, _, fr, eb)| solo_ok(w, self.raw_freq(w), *fr, *eb));
         if pool.len() <= 1 {
-            if let Some((ref w, _, _, _)) = pool.first() {
-                if w.contains(' ') && self.core.is_some() {
+            if let Some((ref w, _, _, eb)) = pool.first() {
+                if self.core.is_some() && (w.contains(' ') || *eb < 0.90) {
                     let pair = vec![low.to_string(), w.clone()];
                     let sc = self.core_score_candidates(prefix_before, &pair);
-                    if sc[1] - sc[0] < 1.2 {
+                    let min_gain = if w.contains(' ') { 1.2 } else { 3.0 };
+                    if sc[1] - sc[0] < min_gain {
                         return Vec::new();
                     }
                 }

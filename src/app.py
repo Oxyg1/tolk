@@ -43,6 +43,7 @@ from win_input import (
     is_russian_layout,
     send_backspaces,
     send_chord,
+    send_enter,
     send_text,
     set_clipboard_text,
     vk_to_char,
@@ -60,6 +61,8 @@ FLAG_PATH = DATA_DIR / 'open_ui.flag'
 ICON_PATH = (BASE_DIR / 'tolk.ico') if FROZEN else (Path(__file__).resolve().parent / 'tolk.ico')
 SPACE_URL = 'https://huggingface.co/spaces/Pulse114/tolk'
 STARTUP_LNK = Path(os.environ.get('APPDATA', '')) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs' / 'Startup' / 'Tolk.lnk'
+AUTORUN_REG_PATH = r'Software\Microsoft\Windows\CurrentVersion\Run'
+AUTORUN_VALUE = 'Tolk'
 
 
 _FILE_LOG_ENABLED = False
@@ -327,34 +330,43 @@ class MakesSenseApp:
                 self._tray.icon = make_tray_icon(self.cfg['enabled'])
 
     def is_autostart_enabled(self) -> bool:
+        if AUTORUN_VALUE and os.name == 'nt':
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTORUN_REG_PATH, 0, winreg.KEY_READ) as k:
+                    val, _ = winreg.QueryValueEx(k, AUTORUN_VALUE)
+                    if str(val or '').strip():
+                        return True
+            except OSError:
+                pass
         return STARTUP_LNK.exists()
 
     def set_autostart(self, enabled: bool) -> None:
-        if not enabled:
-            try:
-                STARTUP_LNK.unlink(missing_ok=True)
-            except Exception:
-                pass
+        # Clean up legacy Startup .lnk shortcut so Tolk never spawns twice or invokes PowerShell.
+        try:
+            STARTUP_LNK.unlink(missing_ok=True)
+        except Exception:
+            pass
+        if not AUTORUN_VALUE or os.name != 'nt':
             return
-        if FROZEN:
-            target_path = str(Path(sys.executable).with_name("Tolk.exe"))
-            args_str = '--minimized'
-            work_dir = str(Path(sys.executable).parent)
-        else:
-            target_path = shutil.which('pythonw.exe') or sys.executable.replace('python.exe', 'pythonw.exe')
-            args_str = f'"{Path(__file__).resolve()}" --minimized'
-            work_dir = str(BASE_DIR)
-        cmd = (
-            f"$w=New-Object -ComObject WScript.Shell;"
-            f"$s=$w.CreateShortcut('{STARTUP_LNK}');"
-            f"$s.TargetPath='{target_path}';"
-            f"$s.Arguments='{args_str}';"
-            f"$s.WorkingDirectory='{work_dir}';"
-            f"$s.IconLocation='{ICON_PATH},0';"
-            f"$s.Save()"
-        )
-        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-        subprocess.Popen(['powershell', '-NoProfile', '-Command', cmd], creationflags=flags)
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTORUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as k:
+                if not enabled:
+                    try:
+                        winreg.DeleteValue(k, AUTORUN_VALUE)
+                    except FileNotFoundError:
+                        pass
+                    return
+                if FROZEN:
+                    target = str(Path(sys.executable).with_name('Tolk.exe'))
+                    cmd = f'"{target}" --minimized'
+                else:
+                    pyw = shutil.which('pythonw.exe') or sys.executable.replace('python.exe', 'pythonw.exe')
+                    cmd = f'"{pyw}" "{Path(__file__).resolve()}" --minimized'
+                winreg.SetValueEx(k, AUTORUN_VALUE, 0, winreg.REG_SZ, cmd)
+        except Exception as e:
+            self._record(f'AUTOSTART_ERR: {e}')
 
     def preview_hud(self) -> None:
         self.hud.show_event('suggest', 'доброе утр[о, как дела]', 'Tab — вставить (96%, 0.8 мс)', ttl_ms=int(self.cfg.get('hud_ttl_ms', 4500)))
@@ -524,6 +536,8 @@ class MakesSenseApp:
 
         if vk == VK_RETURN:
             self._commit_pending_learn()
+            pre_ru_line = self.ru.line
+            pre_en_line = self.en.line
             guard_on = bool(self.cfg.get('guard', True)) and not shift
             if self._lang == 'ru':
                 res = self.ru.on_enter(guard_enabled=guard_on)
@@ -540,6 +554,47 @@ class MakesSenseApp:
                 self.rgb.pulse_guard(hold_s)
                 self.hud.show_event('hold', f'HELD ({reason})', f'Нажми Enter ещё раз за {hold_s:.1f} сек, чтобы отправить', ttl_ms=int(hold_s * 1000) + 200)
                 return True
+            # Fix or layout-switch the final word before Enter (e.g. 'ghjljk;fq' + Enter -> 'продолжай')
+            if self._raw_token and not self._dirty_word:
+                tok_ent = self._raw_token
+                if self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_ent):
+                    sw = None
+                    if all(ord(c) < 128 for c in tok_ent) and self.cfg.get('ru_enabled', True):
+                        sw = self.layout.check_en_to_ru(tok_ent)
+                    elif self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_ent):
+                        sw = self.layout.check_ru_to_en_priority(tok_ent)
+                    if sw:
+                        old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
+                        self._reset_context()
+                        self._lang = tlang
+                        self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang, '\n', shift)
+                        return True
+                if self.cfg['autofix']:
+                    in_ru_sent = len(pre_ru_line.strip().split()) >= 2
+                    if self._lang == 'ru':
+                        self.ru.line = pre_ru_line
+                        fres = self.ru.on_char(' ')
+                    else:
+                        self.en.line = pre_en_line
+                        fres = self.en.on_char(' ')
+                    fix = fres.get('fix')
+                    if fix:
+                        old_w, new_w, conf = fix['oldWord'], fix['newWord'], fix.get('conf', 99)
+                        self._reset_context()
+                        self._schedule(0.004, self._apply_fix, old_w, new_w, conf, '\n', shift)
+                        return True
+                    if self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_ent):
+                        sw = None
+                        if all(ord(c) < 128 for c in tok_ent) and self.cfg.get('ru_enabled', True):
+                            sw = self.layout.check_en_to_ru_fuzzy(tok_ent)
+                        elif self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_ent):
+                            sw = self.layout.check_ru_to_en(tok_ent, in_ru_sentence=in_ru_sent)
+                        if sw:
+                            old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
+                            self._reset_context()
+                            self._lang = tlang
+                            self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang, '\n', shift)
+                            return True
             # Message was sent (or newline added): wipe EVERY piece of typing state and cancel pending fix timers!
             self._reset_context()
             return False
@@ -600,9 +655,36 @@ class MakesSenseApp:
             return False
 
         # Any new character typed immediately cancels the pending Backspace-undo of the previous fix!
+        prev_fix = self._last_fix
         self._last_fix = None
         self._last_typograph = None
         self._commit_pending_learn()
+
+        # Smart punctuation attach (like mobile keyboards): right after a Space-triggered fix/switch
+        # ('привет '), pressing '.', ',', '!', '?', ':', ';', ')' removes the trailing space -> 'привет.'.
+        if (
+            prev_fix
+            and not self._raw_token
+            and not self._dirty_word
+            and prev_fix[5] == ' '
+            and (time.monotonic() - prev_fix[0]) < 5.0
+            and ch in ('.', ',', '!', '?', ':', ';', ')')
+        ):
+            fix_lang = prev_fix[3]
+            ru_now = is_russian_layout()
+            layout_matches = (fix_lang == 'ru' and ru_now) or (fix_lang == 'en' and not ru_now)
+            if layout_matches or ch in ('!', '?', ')'):
+                if self._lang == 'ru' and self.ru.line.endswith(' '):
+                    self.ru.line = (self.ru.line[:-1] + ch)[-128:]
+                elif self._lang == 'en' and self.en.line.endswith(' '):
+                    self.en.line = (self.en.line[:-1] + ch)[-128:]
+                self._offering = False
+                self._holding = False
+                self._last_type_ts = time.monotonic()
+                self._pause_checked = True
+                self.hud.hide()
+                self._schedule(0.008, self._apply_punct_attach, ch)
+                return True
 
         # Russian smart typograph: "" -> «» and -- -> — (only when active window layout is Russian)
         ru_layout_now = is_russian_layout() if ch in ('"', '-') else False
@@ -641,13 +723,15 @@ class MakesSenseApp:
                 self.ru.reset()
 
         is_delim = ch in (' ', ',', '.', '!', '?', ';', ':')
+        is_layout_delim = ch in (' ', '!', ')')
         if self._dirty_word:
             # We are finishing a word whose prefix is unknown (after Left/Right/Delete or Backspace
             # into earlier text): ignore until the next delimiter so we never autofix a partial tail!
+            # Keep EN-layout JCUKEN keys (';', ',', '.') from slicing words like 'ghjljk;fq' mid-token.
             self._last_type_ts = time.monotonic()
             self._pause_checked = True
             self.hud.hide()
-            if is_delim:
+            if ch in (' ', '!', '?') or (is_delim and is_russian_layout()):
                 self._dirty_word = False
                 self._raw_token = ''
                 self.ru.reset()
@@ -656,7 +740,7 @@ class MakesSenseApp:
 
         # Check EN -> RU and priority TECH RU -> EN (e.g. 'пшерги' -> 'github') BEFORE typo fixes!
         tok_space = ''
-        if ch == ' ' and self._raw_token:
+        if is_layout_delim and self._raw_token:
             tok_space = self._raw_token
             self._raw_token = ''
             if self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space) and all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
@@ -664,8 +748,8 @@ class MakesSenseApp:
                 if sw:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
-                    self.ru.line = (self.ru.line + new_w + ' ')[-128:]
-                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
+                    self.ru.line = (self.ru.line + new_w + ch)[-128:]
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang, ch)
                     return True
             elif self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space) and self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
                 sw = self.layout.check_ru_to_en_priority(tok_space)
@@ -673,9 +757,9 @@ class MakesSenseApp:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.en.reset()
-                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang, ch)
                     return True
-        elif ch == ' ':
+        elif is_layout_delim:
             self._raw_token = ''
         else:
             self._raw_token = (self._raw_token + ch)[-32:]
@@ -722,15 +806,15 @@ class MakesSenseApp:
             return True
 
         # Check fuzzy EN -> RU (+ 1 typo) and RU -> EN Layout Switcher AFTER native typo fixers found NO fix!
-        if ch == ' ' and tok_space and self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space):
+        if is_layout_delim and tok_space and self.cfg.get('layout_switch', True) and not self.ru.has_exception(tok_space):
             if all(ord(c) < 128 for c in tok_space) and self.cfg.get('ru_enabled', True):
                 sw = self.layout.check_en_to_ru_fuzzy(tok_space)
                 if sw:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.en.reset()
-                    self.ru.line = (self.ru.line + new_w + ' ')[-128:]
-                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
+                    self.ru.line = (self.ru.line + new_w + ch)[-128:]
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang, ch)
                     return True
             elif self.cfg.get('en_enabled', True) and any(is_ru_char(c) for c in tok_space):
                 in_ru_sent = len(self.ru.line.strip().split()) >= 2
@@ -739,7 +823,7 @@ class MakesSenseApp:
                     old_w, new_w, tlang = sw['oldWord'], sw['newWord'], sw['targetLang']
                     self._lang = tlang
                     self.en.reset()
-                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang)
+                    self._schedule(0.004, self._apply_layout_switch, old_w, new_w, tlang, ch)
                     return True
         return False
 
@@ -788,7 +872,7 @@ class MakesSenseApp:
             self.ru.ignore_session_word(old_w)
             self._record(f'SESSION_IGNORE (ru): {old_w}')
 
-    def _apply_fix(self, old_word: str, new_word: str, conf: int, delim: str = ' ') -> None:
+    def _apply_fix(self, old_word: str, new_word: str, conf: int, delim: str = ' ', shift_enter: bool = False) -> None:
         if old_word and len(old_word) >= 2 and old_word.isupper():
             new_word = new_word.upper()
         elif old_word and old_word[0].isupper() and new_word and new_word[0].islower():
@@ -796,7 +880,8 @@ class MakesSenseApp:
         self._bump_stat('fixed')
         self._record(f'FIX ({self._lang}): {old_word} -> {new_word} ({conf}%)')
         now_m = time.monotonic()
-        self._last_fix = (now_m, old_word, new_word, self._lang, False, delim)
+        if delim != '\n':
+            self._last_fix = (now_m, old_word, new_word, self._lang, False, delim)
         # Anti-fight: if user immediately retypes the exact same word (<12s) or 3x in 2min, back off!
         if self._lang == 'ru' and ' ' not in old_word and len(old_word) >= 3:
             key = old_word.lower().replace('ё', 'е')
@@ -809,23 +894,39 @@ class MakesSenseApp:
                 self._record(f'ANTI_FIGHT (ru): backing off {old_word!r}')
         self.rgb.pulse_fix()
         send_backspaces(len(old_word))
-        send_text(new_word + delim)
+        if delim == '\n':
+            send_text(new_word)
+            time.sleep(0.015)
+            send_enter(shift=shift_enter)
+        else:
+            send_text(new_word + delim)
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Уверенность: {conf}% | Backspace — отменить', ttl_ms=2600)
 
-    def _apply_layout_switch(self, old_word: str, new_word: str, target_lang: str) -> None:
+    def _apply_layout_switch(self, old_word: str, new_word: str, target_lang: str, delim: str = ' ', shift_enter: bool = False) -> None:
         self._bump_stat('switched')
         self._record(f'LAYOUT ({target_lang.upper()}): {old_word} -> {new_word}')
-        self._last_fix = (time.monotonic(), old_word, new_word, target_lang, True, ' ')
+        if delim != '\n':
+            self._last_fix = (time.monotonic(), old_word, new_word, target_lang, True, delim)
         self.rgb.pulse_fix()
         send_backspaces(len(old_word))
-        send_text(new_word + ' ')
-        switch_window_layout(target_lang)
+        if delim == '\n':
+            send_text(new_word)
+            switch_window_layout(target_lang)
+            time.sleep(0.015)
+            send_enter(shift=shift_enter)
+        else:
+            send_text(new_word + delim)
+            switch_window_layout(target_lang)
         self.hud.show_event('fix', f'{old_word} -> {new_word}', f'Раскладка → {target_lang.upper()} | Backspace — отменить', ttl_ms=2600)
 
     def _apply_typograph(self, backspaces: int, text: str) -> None:
         if backspaces > 0:
             send_backspaces(backspaces)
         send_text(text)
+
+    def _apply_punct_attach(self, ch: str) -> None:
+        send_backspaces(1)
+        send_text(ch)
 
     def _revert_typograph(self, old_s: str, new_s: str) -> None:
         if self.ru.line.endswith(new_s):

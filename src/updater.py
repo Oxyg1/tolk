@@ -19,7 +19,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = '1.3.4'
+APP_VERSION = '1.3.5'
 GITHUB_REPO = 'Oxyg1/tolk'
 RELEASES_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 RELEASES_PAGE = f'https://github.com/{GITHUB_REPO}/releases/latest'

@@ -121,6 +121,33 @@ def _match_case(mapped: str, new_word: str) -> str:
     return new_word
 
 
+def _split_en_wrappers(raw_word: str) -> tuple[str, str, str]:
+    """Strip non-JCUKEN outer wrappers like '(' or trailing '!', '?', ')', '/' while preserving JCUKEN letters."""
+    lead = ''
+    trail = ''
+    core = raw_word
+    while core and core[0] in '(':
+        lead += core[0]
+        core = core[1:]
+    while core and core[-1] in '!?)/':
+        trail = core[-1] + trail
+        core = core[:-1]
+    return lead, core, trail
+
+
+def _map_en_trail(trail: str) -> str:
+    """Convert trailing EN-layout Russian punctuation ('/' -> '.', '?' -> ',') while keeping '!' / ')'."""
+    out = []
+    for ch in trail:
+        if ch == '/':
+            out.append('.')
+        elif ch == '?':
+            out.append(',')
+        else:
+            out.append(ch)
+    return ''.join(out)
+
+
 class LayoutSwitcher:
     def __init__(self, ru_engine, words_bin: Path, en_engine=None):
         self.ru = ru_engine
@@ -136,20 +163,25 @@ class LayoutSwitcher:
         return line if (line and line[-1].isspace()) else ''
 
     def check_en_to_ru(self, raw_word: str) -> dict | None:
-        """Detect Russian word typed on English layout (e.g. 'ghbdtn' -> 'привет', 'rfr' -> 'как')."""
-        if len(raw_word) < 3 or len(raw_word) > 24:
+        """Detect Russian word typed on English layout (e.g. 'ghbdtn' -> 'привет', 'ghjljk;fq' -> 'продолжай')."""
+        lead, core, trail = _split_en_wrappers(raw_word)
+        if len(core) < 3 or len(core) > 24:
             return None
-        if any(ch.isdigit() or ch in '/\\:@_#$%^&*+=<>|' for ch in raw_word):
+        # Allow ':'/'<'/'>' inside ALL-CAPS words (uppercase Ж/Б/Ю on RU layout), block URLs/paths/handles.
+        is_all_caps = all(not c.isalpha() or c.isupper() for c in core) and any(c.isalpha() for c in core)
+        bad_chars = '/\\@_#$%^&*+=|' if is_all_caps else '/\\:@_#$%^&*+=<>|'
+        if any(ch.isdigit() or ch in bad_chars for ch in core):
             return None
-        if any(ch.isupper() for ch in raw_word[1:]):
+        if not is_all_caps and any(ch.isupper() for ch in core[1:]):
             return None
-        low = raw_word.lower()
+        low = core.lower()
         if low in self.en_words or low in TECH_SAFE:
             return None
 
-        mapped = raw_word.translate(EN_TO_RU)
+        mapped = core.translate(EN_TO_RU)
         mlow = mapped.lower().replace('ё', 'е')
-        has_punct_clue = any(ch in "[];',.`" for ch in raw_word)
+        has_punct_clue = any(ch in "[];',.`:{}<>\"" for ch in core)
+        ru_trail = _map_en_trail(trail)
 
         if RU_WORD_RE.match(mlow) and self._ru_valid(mlow):
             fr = self.ru.freq.get(mlow, 0)
@@ -163,7 +195,7 @@ class LayoutSwitcher:
                     return None
             elif len(mlow) == 4 and not has_punct_clue and fr < 20:
                 return None
-            return {'oldWord': raw_word, 'newWord': mapped, 'targetLang': 'ru', 'conf': 98}
+            return {'oldWord': raw_word, 'newWord': lead + mapped + ru_trail, 'targetLang': 'ru', 'conf': 98}
 
         # Wrong-layout + typo rescue when word contains unmistakable JCUKEN punctuation keys
         if has_punct_clue and len(mlow) >= 4 and RU_WORD_RE.match(mlow):
@@ -176,7 +208,7 @@ class LayoutSwitcher:
                 if cand != mlow and dist <= max_d and fx.get('conf', 0) >= min_c:
                     return {
                         'oldWord': raw_word,
-                        'newWord': _match_case(mapped, fx['newWord']),
+                        'newWord': lead + _match_case(mapped, fx['newWord']) + ru_trail,
                         'targetLang': 'ru',
                         'conf': fx['conf'],
                     }

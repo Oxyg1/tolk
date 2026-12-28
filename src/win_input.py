@@ -243,6 +243,13 @@ def send_text(text: str) -> None:
     _send_inputs(items)
 
 
+def send_enter(shift: bool = False) -> None:
+    if shift:
+        send_chord([VK_SHIFT], VK_RETURN)
+    else:
+        send_chord([], VK_RETURN)
+
+
 class KeyboardHook:
     def __init__(self, on_keydown, on_mouse_click=None, on_injected_nav=None, on_error=None):
         self._on_keydown = on_keydown

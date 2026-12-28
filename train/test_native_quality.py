@@ -79,6 +79,19 @@ class NativeTests(unittest.TestCase):
         self.en.line = 'see you tomor'
         self.assertEqual(self.en.on_pause()['suggestion'], 'row')
 
+    def test_short_3_and_false_positive_guards(self):
+        # 3-letter high-frequency Russian typos must fix while keeping acronyms/expressives untouched.
+        for bad, expected in [('тчо', 'что'), ('еае', 'как'), ('нме', 'мне'), ('дял', 'для'),
+                              ('атк', 'так'), ('жти', 'эти'), ('эот', 'это'), ('овт', 'вот'),
+                              ('тту', 'тут'), ('лоъ', 'лох'), ('ввообщето', 'вообще-то'),
+                              ('полюбому', 'по-любому')]:
+            with self.subTest(bad=bad):
+                self.assertEqual(self.type_line(bad), expected)
+        for keep in ['тгк', 'гта', 'нфт', 'пнг', 'вдс', 'крч', 'вау', 'ааа', 'соо',
+                     'референсы', 'верифов', 'вишлист']:
+            with self.subTest(keep=keep):
+                self.assertEqual(self.type_line(keep), keep)
+
 
 if __name__ == '__main__':
     unittest.main()

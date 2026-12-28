@@ -24,7 +24,7 @@ class PearlTests(unittest.TestCase):
                                         'other_setting':'keep','pro_model':False}),encoding='utf-8')
         cls.patches=patch.multiple(app,DATA_DIR=path,CONFIG_PATH=path/'config.json',
             STATS_PATH=path/'stats.json',LOG_PATH=path/'debug.log', STARTUP_LNK=path/'unused.lnk',
-            AppGuard=MagicMock(),FloatingHUD=MagicMock(),KeyboardHook=MagicMock(),
+            AUTORUN_VALUE='', AppGuard=MagicMock(),FloatingHUD=MagicMock(),KeyboardHook=MagicMock(),
             OpenRGBController=MagicMock(),SettingsWindow=MagicMock())
         cls.patches.start()
         cls.runtime=app.MakesSenseApp(start_minimized=True)
@@ -190,6 +190,67 @@ class PearlTests(unittest.TestCase):
                 os.environ.pop('_MEIPASS', None)
             else:
                 os.environ['_MEIPASS'] = old_meipass
+
+    def test_layout_semicolon_and_memory_filter(self):
+        from layout_switcher import LayoutSwitcher
+        from personal_memory import PersonalMemory
+        ls = LayoutSwitcher(self.runtime.ru, BASE / 'engine' / 'en_50k.txt', en_engine=self.runtime.en)
+        for raw, expected in [('ghjljk;fq', 'продолжай'), ('Ghjljk;fq', 'Продолжай'),
+                              ('GHJLJK:FQ', 'ПРОДОЛЖАЙ'), ('ghjljk;fq!', 'продолжай!'),
+                              ('ghjljk;fq/', 'продолжай.'), ('ghjljk;fq?', 'продолжай,'),
+                              ('(ghjljk;fq', '(продолжай')]:
+            with self.subTest(raw=raw):
+                sw = ls.check_en_to_ru(raw)
+                self.assertIsNotNone(sw)
+                self.assertEqual(sw['newWord'], expected)
+        for keep in ('https://a.b', 'git', 'a/b'):
+            self.assertIsNone(ls.check_en_to_ru(keep))
+        # Verify VK_RETURN fixes final EN->RU word ('ghjljk;fq') and Russian typo ('сикнул') before Enter.
+        rt = self.runtime
+        rt._reset_context()
+        rt.app_guard.is_ignored_app.return_value = False
+        rt.app_guard.is_password_field.return_value = False
+        scheduled = []
+        with patch.object(rt, '_schedule', side_effect=lambda delay, fn, *args: scheduled.append((fn.__name__, args))), \
+             patch.object(app, 'is_down', return_value=False), \
+             patch.object(app, 'get_foreground_hwnd', return_value=0):
+            rt._raw_token = 'ghjljk;fq'
+            rt._lang = 'en'
+            self.assertTrue(rt._on_keydown(app.VK_RETURN, 0))
+            self.assertEqual(scheduled[-1], ('_apply_layout_switch', ('ghjljk;fq', 'продолжай', 'ru', '\n', False)))
+            rt._reset_context()
+            rt._lang = 'ru'
+            rt.ru.line = 'тебе сикнул'
+            rt._raw_token = 'сикнул'
+            self.assertTrue(rt._on_keydown(app.VK_RETURN, 0))
+            self.assertEqual(scheduled[-1][0], '_apply_fix')
+            self.assertEqual(scheduled[-1][1][:2], ('сикнул', 'скинул'))
+            self.assertEqual(scheduled[-1][1][3], '\n')
+            # Verify smart punctuation attach after Space-triggered fix ('привет ' + '.' -> 'привет.').
+            rt._reset_context()
+            rt._lang = 'ru'
+            rt.ru.line = 'привет '
+            rt._last_fix = (app.time.monotonic(), 'првиет', 'привет', 'ru', False, ' ')
+            with patch.object(app, 'vk_to_char', return_value='.'), \
+                 patch.object(app, 'is_russian_layout', return_value=True):
+                self.assertTrue(rt._on_keydown(0xBF, 0))
+            self.assertEqual(scheduled[-1], ('_apply_punct_attach', ('.',)))
+            self.assertEqual(rt.ru.line, 'привет.')
+            # Verify EN-layout ';' is NOT attached right after an RU fix if layout isn't RU yet.
+            rt._reset_context()
+            rt._lang = 'ru'
+            rt.ru.line = 'привет '
+            rt._last_fix = (app.time.monotonic(), 'ghbdtn', 'привет', 'ru', True, ' ')
+            prev_len = len(scheduled)
+            with patch.object(app, 'vk_to_char', return_value=';'), \
+                 patch.object(app, 'is_russian_layout', return_value=False):
+                self.assertFalse(rt._on_keydown(0xBA, 0))
+            self.assertEqual(len(scheduled), prev_len)
+        with tempfile.TemporaryDirectory() as td:
+            pm = PersonalMemory(Path(td) / 'pm.json')
+            for w in ('привет', 'ввввввввввв', 'фффффффф', 'вцццццц'):
+                pm.observe('', w)
+            self.assertEqual(list(pm.words.keys()), ['привет'])
 
 
 if __name__=='__main__':
